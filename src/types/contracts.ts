@@ -1,0 +1,2 @@
+export type Contract={reminder_days:number[];reminders:{offset_days:number;remind_on:string}[];previous_deadline:string|null;start_date:string;end_date:string;notice_period:number;notice_unit:'days'|'weeks'|'months';renewal_rule:'none'|'monthly'|'yearly';id:string;name:string;provider:string;price_cents:number;billing_interval:'monthly'|'quarterly'|'yearly';category:string;cancellation_deadline:string;current_end_date:string;next_payment:string|null};
+export type ContractPanelProps={contracts:Contract[];today:string;loading:boolean;onEdit:(contract:Contract)=>void};

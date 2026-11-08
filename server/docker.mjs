@@ -1,0 +1,13 @@
+import {spawnSync} from 'node:child_process';
+import {readFileSync} from 'node:fs';
+import {fileURLToPath} from 'node:url';
+const root=fileURLToPath(new URL('../',import.meta.url));
+const args=process.argv.slice(2);
+if(!args.length)throw new Error('Docker-Compose-Aktion fehlt.');
+const available=spawnSync('docker',['info','--format','{{.ServerVersion}}'],{encoding:'utf8',windowsHide:true});
+const native=available.status===0;
+const command=native?'docker':'wsl';
+const prefix=native?[]:['-d','Ubuntu-24.04','--','docker'];
+const result=spawnSync(command,[...prefix,'compose','--project-name','abomanager','-f','-',...args],{cwd:root,input:readFileSync(new URL('../compose.yaml',import.meta.url),'utf8'),encoding:'utf8',stdio:['pipe','inherit','inherit'],windowsHide:true});
+if(result.error)console.error('Docker konnte nicht gestartet werden. Bitte Docker Desktop bzw. die WSL-Docker-Engine starten.',result.error.message);
+process.exitCode=result.status??1;
