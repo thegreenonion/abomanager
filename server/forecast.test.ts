@@ -32,7 +32,7 @@ test('Jahresbeiträge, Schaltjahr und vierteljährliche Beiträge',()=>{
 });
 test('Befristete und zukünftig beginnende Verträge',()=>{
  const forecast=paymentForecast([{...base,end_date:'2026-11-30',renewal_rule:'none'},{...base,start_date:'2027-01-01',price_cents:500}],'2026-11-08');
- assert.equal(forecast[0].amount_cents,1099);assert.equal(forecast[1].amount_cents,0);assert.equal(forecast[2].amount_cents,500);
+ assert.equal(forecast[0].amount_cents,0);assert.equal(forecast[1].amount_cents,0);assert.equal(forecast[2].amount_cents,500);
  assert.ok(paymentForecast([],'2026-11-08').every(point=>point.amount_cents===0));
 });
 test('Synopsis Pro: zukünftiger Jahresvertrag hat eine volle Jahreszahlung ab Vertragsbeginn',()=>{

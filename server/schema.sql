@@ -23,6 +23,22 @@ CREATE TABLE IF NOT EXISTS payments (
 );
 CREATE INDEX IF NOT EXISTS reminders_contract_idx ON reminders(contract_id);
 CREATE INDEX IF NOT EXISTS payments_contract_idx ON payments(contract_id);
+ALTER TABLE payments ADD COLUMN IF NOT EXISTS is_example boolean NOT NULL DEFAULT false;
+ALTER TABLE contracts ADD COLUMN IF NOT EXISTS billing_day integer CHECK(billing_day BETWEEN 1 AND 31);
+ALTER TABLE contract_terms ADD COLUMN IF NOT EXISTS notice_rule text NOT NULL DEFAULT 'relative' CHECK(notice_rule IN ('relative','month_day'));
+ALTER TABLE contract_terms ADD COLUMN IF NOT EXISTS notice_day integer CHECK(notice_day BETWEEN 1 AND 31);
+ALTER TABLE payments ADD COLUMN IF NOT EXISTS period_start_date date;
+ALTER TABLE payments ADD COLUMN IF NOT EXISTS booking_kind text NOT NULL DEFAULT 'full' CHECK(booking_kind IN ('full','partial'));
+ALTER TABLE payments ADD COLUMN IF NOT EXISTS external_reference text;
+CREATE UNIQUE INDEX IF NOT EXISTS payments_reference_idx ON payments(contract_id,external_reference) WHERE external_reference IS NOT NULL;
+-- One complete charge per explicitly identified billing period. Partial entries
+-- remain possible. Legacy rows are preserved and reported if ambiguous.
+CREATE UNIQUE INDEX IF NOT EXISTS payments_full_period_idx ON payments(contract_id,period_start_date) WHERE period_start_date IS NOT NULL AND booking_kind='full';
+DO $$ BEGIN
+ IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='payments'::regclass AND conname='payments_require_period') THEN
+  ALTER TABLE payments ADD CONSTRAINT payments_require_period CHECK(period_start_date IS NOT NULL) NOT VALID;
+ END IF;
+END $$;
 ALTER TABLE contracts ADD COLUMN IF NOT EXISTS reminder_days integer[] NOT NULL DEFAULT ARRAY[30,14,7];
 ALTER TABLE reminders ADD COLUMN IF NOT EXISTS deadline_date date;
 ALTER TABLE reminders ADD COLUMN IF NOT EXISTS offset_days integer;

@@ -10,3 +10,4 @@ export function firstContractEnd(start:string,interval:string):string {
  if(!/^\d{4}-\d{2}-\d{2}$/.test(start)||!Number.isFinite(Date.parse(start+'T00:00:00Z')))return '';
  return addMonths(start,interval==='yearly'?12:interval==='quarterly'?3:1);
 }
+export function renewalAfterBillingChange(interval:string,current:'none'|'monthly'|'yearly'):'none'|'monthly'|'yearly'{return interval==='yearly'?'yearly':current;}

@@ -7,6 +7,7 @@ import {readFile} from 'node:fs/promises';
 import {createServer} from 'node:net';
 import pg from 'pg';
 import {todayBerlin,addDays,addMonths} from './dates.ts';
+import {textPdf} from './imports/pdf-fixture.ts';
 
 test('Vertragsbearbeitung: Persistenz, Validierung und unbekannte IDs',async()=>{
  const database=`abomanager_test_${Date.now()}`;
@@ -85,6 +86,65 @@ test('Vertragsbearbeitung: Persistenz, Validierung und unbekannte IDs',async()=>
    assert.equal(records.rowCount,1);assert.equal(records.rows[0].offset_days,10);assert.equal(records.rows[0].cutoff,'2028-03-08');
    assert.equal((await request('PUT','/'+id,{...changed,reminder_days:[]})).status,200);
    assert.equal((await inspection.query('SELECT 1 FROM reminders WHERE contract_id=$1',[id])).rowCount,0);
+   const emptyDetails=await fetch(base+'/'+scheduledId);
+   assert.equal(emptyDetails.status,200);
+   const empty=await emptyDetails.json();assert.equal(empty.statistics.paid_total_cents,0);assert.equal(empty.payments.length,0);assert.equal(empty.statistics.annual_share_percent,null);
+   assert.equal((await fetch(base+'/invalid')).status,400);
+   assert.equal((await fetch(base+'/00000000-0000-4000-8000-000000000000')).status,404);
+   await inspection.query("INSERT INTO payments(contract_id,amount_cents,due_date,paid_at,period_start_date,booking_kind) VALUES($1,1000,$3,now()-interval '1 day',$3,'partial'),($1,2000,$3,now()-interval '35 days',$3,'partial'),($1,500,$3,NULL,$3,'partial'),($1,9000,$3,now()+interval '1 month',$3,'partial'),($2,4000,$3,now()-interval '1 day',$4,'full')",[id,scheduledId,todayBerlin(),start]);
+   const detailResponse=await fetch(base+'/'+id);assert.equal(detailResponse.status,200);
+   const detail=await detailResponse.json();
+   assert.equal(detail.contract.id,id);assert.equal(detail.contract.name,updated.name);
+   assert.equal(detail.statistics.paid_total_cents,3000);assert.equal(detail.statistics.paid_count,2);assert.equal(detail.statistics.average_payment_cents,1500);
+   assert.equal(detail.statistics.open_due_cents,9500);assert.equal(detail.statistics.open_due_count,2);
+   assert.equal(detail.statistics.annual_cost_cents,5196);assert.equal(detail.statistics.annual_share_percent,100);assert.equal(detail.statistics.annual_rank,1);
+   assert.equal(detail.history.length,12);assert.equal(detail.history.reduce((sum:number,point:{amount_cents:number})=>sum+point.amount_cents,0),3000);
+   assert.equal(detail.payments.length,2);
+   const overviewResponse=await fetch(`http://127.0.0.1:${port}/api/payments/overview`);
+   assert.equal(overviewResponse.status,200);
+   const overview=await overviewResponse.json();
+   assert.equal(overview.months.length,12);
+   assert.ok(!overview.events.some((event:{contract_id:string;kind:string})=>event.contract_id===scheduledId&&event.kind==='forecast'),'Early payment settles the initial period');
+   assert.equal(overview.events.filter((event:{kind:string})=>event.kind==='paid').length,3);
+   assert.ok(overview.events.every((event:{day:string})=>event.day>=todayBerlin()));
+   const dashboardAfter=await (await fetch(`http://127.0.0.1:${port}/api/dashboard`)).json();
+   assert.deepEqual(dashboardAfter.forecast,overview.months);
+   assert.deepEqual(dashboardAfter.upcoming,overview.upcoming);
+   assert.equal((await request('PUT','/'+id,{...changed,billing_day:0})).status,400);
+   assert.equal((await request('POST','',{...original,notice_rule:'month_day',notice_day:null})).status,400);
+   assert.equal((await request('PUT','/'+id,{...changed,billing_day:1,notice_rule:'month_day',notice_day:10})).status,200);
+   const rules=(await (await fetch(base+'/'+id)).json()).contract;
+   assert.equal(rules.billing_day,1);assert.equal(rules.notice_rule,'month_day');assert.equal(rules.notice_day,10);
+   assert.equal((await request('PUT','/'+id,{...changed,billing_day:null,notice_rule:'relative',notice_day:null})).status,200);
+   const reset=(await (await fetch(base+'/'+id)).json()).contract;assert.equal(reset.billing_day,null);assert.equal(reset.notice_rule,'relative');
+   assert.equal((await request('POST','',{...original,end_date:original.start_date})).status,400);
+   await inspection.query("INSERT INTO payments(contract_id,amount_cents,due_date,period_start_date,external_reference) VALUES($1,100,$2,$3,'unique-bank-reference')",[scheduledId,addDays(start,1),addMonths(start,12)]);
+   await assert.rejects(inspection.query("INSERT INTO payments(contract_id,amount_cents,due_date,period_start_date,external_reference) VALUES($1,100,$2,$3,'unique-bank-reference')",[scheduledId,addDays(start,1),addMonths(start,12)]),(error:any)=>error.code==='23505');
+   await assert.rejects(inspection.query("INSERT INTO payments(contract_id,amount_cents,due_date,period_start_date) VALUES($1,100,$2,$3)",[scheduledId,addDays(start,1),addMonths(start,12)]),(error:any)=>error.code==='23505');
+   await inspection.query("UPDATE contracts SET status='cancelled' WHERE id=$1",[scheduledId]);
+   await inspection.query('INSERT INTO payments(contract_id,amount_cents,due_date,period_start_date) VALUES($1,777,$2,$2)',[scheduledId,addDays(todayBerlin(),-2)]);
+   const cancelledOverview=await (await fetch(`http://127.0.0.1:${port}/api/payments/overview`)).json();
+   assert.ok(cancelledOverview.overdue.some((e:{contract_id:string;amount_cents:number})=>e.contract_id===scheduledId&&e.amount_cents===777));
+   assert.ok(cancelledOverview.events.some((e:{contract_id:string;kind:string})=>e.contract_id===scheduledId&&e.kind==='recorded'));
+   await assert.rejects(inspection.query('INSERT INTO payments(contract_id,amount_cents,due_date) VALUES($1,100,$2)',[id,start]),(error:any)=>error.code==='23514');
+   const expired={...original,name:'Ended',billing_interval:'monthly',renewal_rule:'none',start_date:'2020-01-01',end_date:'2020-02-01'};
+   const expiredResponse=await request('POST','',expired);assert.equal(expiredResponse.status,201);
+   const expiredId=(await expiredResponse.json()).id;
+   const expiredDetails=await (await fetch(base+'/'+expiredId)).json();assert.equal(expiredDetails.statistics.active_days,31);
+   assert.equal(expiredDetails.contract.next_payment,null);
+   const counts=async()=> (await inspection.query('SELECT (SELECT count(*)::int FROM contracts) AS contracts,(SELECT count(*)::int FROM payments) AS payments')).rows[0];
+   const beforeImport=await counts();
+   const pdf=textPdf([['Vertrag','Anbieter: Import GmbH','Tarif: Import Pro','Vertragsbeginn: 01.01.2026','Vertragsende: 01.01.2028','Monatlich brutto: 19,99 EUR','Notice period: 14 days','No automatic renewal']]);
+   const multipart=new FormData();multipart.append('document',new Blob([new Uint8Array(pdf).buffer],{type:'application/pdf'}),'import.pdf');
+   const extractionResponse=await fetch(`http://127.0.0.1:${port}/api/contract-imports/extract`,{method:'POST',body:multipart});assert.equal(extractionResponse.status,200);
+   const extraction=await extractionResponse.json();assert.equal(extraction.draft.price_cents,1999);
+   assert.deepEqual(await counts(),beforeImport,'Analyzing a PDF must not persist any contracts or payments');
+   const approved={...extraction.draft,provider:'Manually corrected',price_cents:2299,reminder_days:[30,14,7]};
+   const approvedResponse=await request('POST','',approved);assert.equal(approvedResponse.status,201,JSON.stringify(await approvedResponse.clone().json()));
+   const approvedId=(await approvedResponse.json()).id;
+   const imported=(await (await fetch(base+'/'+approvedId)).json()).contract;assert.equal(imported.provider,'Manually corrected');assert.equal(imported.price_cents,2299);
+   const afterImport=await counts();assert.equal(afterImport.contracts,beforeImport.contracts+1);assert.equal(afterImport.payments,beforeImport.payments);
+
   }finally{await inspection.end();}
  }finally{
   if(api&&api.exitCode===null){const ended=once(api,'exit');api.kill();await ended;}

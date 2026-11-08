@@ -1,27 +1,56 @@
 ﻿import express from 'express';
 import {z} from 'zod';
 import {pool} from './db.ts';
-import {cancellationInfo,syncReminders} from './reminders.ts';
-import {addDays,nextPayment,todayBerlin} from './dates.ts';
-import {paymentForecast,dailyPaymentForecast} from './forecast.ts';
+import {syncReminders} from './reminders.ts';
+import {addMonths,todayBerlin,elapsedDays} from './dates.ts';
+import {loadPaymentOverview} from './payment-data.ts';
+import {contractInputSchema} from '../shared/contract-input.ts';
+import {contractImportRouter} from './imports/router.ts';
+import {contractView} from './contract-view.ts';
+
 const app=express(); app.use(express.json({limit:'32kb'}));
-const input=z.object({name:z.string().trim().min(1).max(100),provider:z.string().trim().min(1).max(100),price_cents:z.number().int().min(1,{message:'Der Preis muss mindestens 0,01 Euro betragen.'}).max(100000000),billing_interval:z.enum(['monthly','quarterly','yearly']),category:z.string().trim().min(1).max(80),reminder_days:z.array(z.number().int().min(1).max(365)).max(10).transform(values=>[...new Set(values)].sort((a,b)=>b-a)).optional(),start_date:z.iso.date().refine(v=>v>='1900-01-01'&&v<='2200-12-31'),end_date:z.iso.date().refine(v=>v>='1900-01-01'&&v<='2200-12-31'),notice_period:z.number().int().min(1,{message:'Die Kündigungsfrist muss mindestens 1 Tag, 1 Woche oder 1 Monat betragen.'}).max(365),notice_unit:z.enum(['days','weeks','months']),renewal_rule:z.enum(['none','monthly','yearly'])}).refine(v=>v.end_date>=v.start_date,{message:'Das Vertragsende muss nach dem Beginn liegen.'});
+app.use('/api/contract-imports',contractImportRouter);
+const input=contractInputSchema;
 app.get('/api/contracts',async(_req,res)=>{
  const syncClient=await pool.connect();
  try{await syncClient.query('BEGIN');await syncReminders(syncClient,todayBerlin());await syncClient.query('COMMIT');}catch(error){await syncClient.query('ROLLBACK');throw error;}finally{syncClient.release();}
- const {rows}=await pool.query("SELECT c.*,t.start_date,t.end_date,t.notice_period,t.notice_unit,t.renewal_rule FROM contracts c JOIN contract_terms t ON t.contract_id=c.id WHERE c.status='active' ORDER BY c.name");
+ const {rows}=await pool.query("SELECT c.*,t.start_date,t.end_date,t.notice_period,t.notice_unit,t.renewal_rule,t.notice_rule,t.notice_day FROM contracts c JOIN contract_terms t ON t.contract_id=c.id WHERE c.status IN ('active','cancelled') ORDER BY c.name");
  const today=todayBerlin();
- res.json({today,contracts:rows.filter(r=>r.renewal_rule!=='none'||r.end_date>=today).map(r=>{const info=cancellationInfo(r,today);const end=info.current_end_date;return {...r,...info,reminders:r.reminder_days.map((offset:number)=>({offset_days:offset,remind_on:addDays(info.cancellation_deadline,-offset)})),next_payment:nextPayment(r.start_date,r.billing_interval,today)>end?null:nextPayment(r.start_date,r.billing_interval,today)};})});
+ const overview=await loadPaymentOverview(today);
+ res.json({today,contracts:rows.filter(r=>r.status==='cancelled'?r.end_date>today:r.renewal_rule!=='none'||r.end_date>today).map(r=>contractView(r,today,overview.next_payments))});
 });
 app.get('/api/dashboard',async(_req,res)=>{
- const {rows}=await pool.query("SELECT c.price_cents,c.billing_interval,t.* FROM contracts c JOIN contract_terms t ON t.contract_id=c.id WHERE c.status='active'");
- const today=todayBerlin();
- res.json({forecast:paymentForecast(rows,today),daily_forecast:dailyPaymentForecast(rows,today)});
+ const overview=await loadPaymentOverview(todayBerlin());
+ res.json({forecast:overview.months,daily_forecast:overview.daily_forecast,upcoming:overview.upcoming,overdue:overview.overdue,overdue_cents:overview.overdue_cents,warnings:overview.warnings});
+});
+app.get('/api/payments/overview',async(_req,res)=>{res.json(await loadPaymentOverview(todayBerlin()));});
+app.get('/api/contracts/:id',async(req,res)=>{
+ if(!z.uuid().safeParse(req.params.id).success){res.status(400).json({error:'Die Vertrags-ID ist ungültig.'});return;}
+ const client=await pool.connect();
+ try{
+  await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
+  const {rows}=await client.query('SELECT c.*,t.start_date,t.end_date,t.notice_period,t.notice_unit,t.renewal_rule,t.notice_rule,t.notice_day FROM contracts c JOIN contract_terms t ON t.contract_id=c.id WHERE c.id=$1',[req.params.id]);
+  if(!rows.length){await client.query('ROLLBACK');res.status(404).json({error:'Dieser Vertrag wurde nicht gefunden.'});return;}
+  const today=todayBerlin(),row=rows[0];
+  const portfolio=await client.query("SELECT c.id,c.price_cents,c.billing_interval FROM contracts c JOIN contract_terms t ON t.contract_id=c.id WHERE c.status IN ('active','cancelled') AND t.start_date<=$1 AND ((c.status='active' AND t.renewal_rule<>'none') OR t.end_date>$1)",[today]);
+  const payments=await client.query("SELECT id,amount_cents,due_date,paid_at,is_example,(paid_at AT TIME ZONE 'Europe/Berlin')::date::text AS paid_date FROM payments WHERE contract_id=$1 AND paid_at<=now() ORDER BY paid_at DESC,id",[row.id]);
+  const outstanding=await client.query('SELECT COALESCE(sum(amount_cents),0)::text AS total,count(*)::int AS count FROM payments WHERE contract_id=$1 AND (paid_at IS NULL OR paid_at>now()) AND due_date<=$2',[row.id,today]);
+  const annual=(c:typeof row)=>c.price_cents*(c.billing_interval==='yearly'?1:c.billing_interval==='quarterly'?4:12);
+  const annualTotal=portfolio.rows.reduce((sum,c)=>sum+annual(c),0);
+  const included=portfolio.rows.some(c=>c.id===row.id);
+  const paidTotal=payments.rows.reduce((sum,p)=>sum+p.amount_cents,0);
+  const overview=await loadPaymentOverview(today,client);
+  const contract=contractView(row,today,overview.next_payments);
+  const startMonth=today.slice(0,7)+'-01';
+  const history=Array.from({length:12},(_,index)=>{const month=addMonths(startMonth,index-11);return {month,amount_cents:payments.rows.filter(p=>p.paid_date.slice(0,7)===month.slice(0,7)).reduce((sum,p)=>sum+p.amount_cents,0)};});
+  await client.query('COMMIT');
+  res.json({today,contract,payments:payments.rows,history,statistics:{paid_total_cents:paidTotal,paid_count:payments.rows.length,average_payment_cents:payments.rows.length?Math.round(paidTotal/payments.rows.length):null,annual_cost_cents:annual(row),monthly_cost_cents:annual(row)/12,annual_share_percent:included&&annualTotal?annual(row)/annualTotal*100:null,annual_rank:included?1+portfolio.rows.filter(c=>annual(c)>annual(row)).length:null,active_days:elapsedDays(row.status==='active'?row:{...row,renewal_rule:'none'},today),open_due_cents:Number(outstanding.rows[0].total),open_due_count:outstanding.rows[0].count}});
+ }catch(error){await client.query('ROLLBACK');throw error;}finally{client.release();}
 });
 app.post('/api/contracts',async(req,res)=>{
  const parsed=input.safeParse(req.body); if(!parsed.success){res.status(400).json({error:'Bitte prüfe die Vertragsdaten.',details:parsed.error.issues.map(i=>i.message)});return;}
  const v=parsed.data; const client=await pool.connect();
- try{await client.query('BEGIN');const {rows}=await client.query('INSERT INTO contracts(name,provider,price_cents,billing_interval,category,reminder_days) VALUES($1,$2,$3,$4,$5,$6) RETURNING id',[v.name,v.provider,v.price_cents,v.billing_interval,v.category,v.reminder_days??[30,14,7]]);await client.query('INSERT INTO contract_terms(contract_id,start_date,end_date,notice_period,notice_unit,renewal_rule) VALUES($1,$2,$3,$4,$5,$6)',[rows[0].id,v.start_date,v.end_date,v.notice_period,v.notice_unit,v.renewal_rule]);await syncReminders(client,todayBerlin());await client.query('COMMIT');res.status(201).json(rows[0]);}catch(e){await client.query('ROLLBACK');throw e;}finally{client.release();}
+ try{await client.query('BEGIN');const {rows}=await client.query('INSERT INTO contracts(name,provider,price_cents,billing_interval,category,reminder_days,billing_day) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING id',[v.name,v.provider,v.price_cents,v.billing_interval,v.category,v.reminder_days??[30,14,7],v.billing_day??null]);await client.query('INSERT INTO contract_terms(contract_id,start_date,end_date,notice_period,notice_unit,renewal_rule,notice_rule,notice_day) VALUES($1,$2,$3,$4,$5,$6,$7,$8)',[rows[0].id,v.start_date,v.end_date,v.notice_period,v.notice_unit,v.renewal_rule,v.notice_rule??'relative',v.notice_day??null]);await syncReminders(client,todayBerlin());await client.query('COMMIT');res.status(201).json(rows[0]);}catch(e){await client.query('ROLLBACK');throw e;}finally{client.release();}
 });
 app.put('/api/contracts/:id',async(req,res)=>{
  if(!z.uuid().safeParse(req.params.id).success){res.status(400).json({error:'Die Vertrags-ID ist ungültig.'});return;}
@@ -31,9 +60,9 @@ app.put('/api/contracts/:id',async(req,res)=>{
  const client=await pool.connect();
  try{
   await client.query('BEGIN');
-  const updated=await client.query('UPDATE contracts SET name=$1,provider=$2,price_cents=$3,billing_interval=$4,category=$5,reminder_days=COALESCE($7::int[],reminder_days) WHERE id=$6 RETURNING id',[v.name,v.provider,v.price_cents,v.billing_interval,v.category,req.params.id,v.reminder_days??null]);
+  const updated=await client.query('UPDATE contracts SET name=$1,provider=$2,price_cents=$3,billing_interval=$4,category=$5,reminder_days=COALESCE($7::int[],reminder_days),billing_day=CASE WHEN $9 THEN $8::int ELSE billing_day END WHERE id=$6 RETURNING id',[v.name,v.provider,v.price_cents,v.billing_interval,v.category,req.params.id,v.reminder_days??null,v.billing_day??null,v.billing_day!==undefined]);
   if(!updated.rowCount){await client.query('ROLLBACK');res.status(404).json({error:'Der Vertrag wurde nicht gefunden. Bitte lade die Übersicht neu.'});return;}
-  const terms=await client.query('UPDATE contract_terms SET start_date=$1,end_date=$2,notice_period=$3,notice_unit=$4,renewal_rule=$5 WHERE contract_id=$6',[v.start_date,v.end_date,v.notice_period,v.notice_unit,v.renewal_rule,req.params.id]);
+  const terms=await client.query('UPDATE contract_terms SET start_date=$1,end_date=$2,notice_period=$3,notice_unit=$4,renewal_rule=$5,notice_rule=COALESCE($7,notice_rule),notice_day=CASE WHEN $9 THEN $8::int ELSE notice_day END WHERE contract_id=$6',[v.start_date,v.end_date,v.notice_period,v.notice_unit,v.renewal_rule,req.params.id,v.notice_rule??null,v.notice_day??null,v.notice_day!==undefined]);
   if(terms.rowCount!==1)throw new Error('Die Vertragsbedingungen fehlen.');
   await syncReminders(client,todayBerlin());
   await client.query('COMMIT');

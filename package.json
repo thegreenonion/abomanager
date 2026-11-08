@@ -15,12 +15,15 @@
     "db:down": "node server/docker.mjs down",
     "db:status": "node server/docker.mjs ps",
     "db:logs": "node server/docker.mjs logs --tail 100 db",
-    "test:integration": "node --test server/contracts.integration.ts"
+    "test:integration": "node --test server/contracts.integration.ts",
+    "test:ui": "vitest run --config vitest.config.ts"
   },
   "dependencies": {
     "dotenv": "^17.2.3",
     "express": "^5.1.0",
     "lucide-react": "^0.552.0",
+    "multer": "^2.5.0",
+    "pdfjs-dist": "^6.5.438",
     "pg": "^8.16.3",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
@@ -29,16 +32,21 @@
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.1.17",
+    "@testing-library/react": "^16.3.3",
+    "@testing-library/user-event": "^14.6.8",
     "@types/express": "^5.0.5",
+    "@types/multer": "^2.3.0",
     "@types/node": "^24.10.0",
     "@types/pg": "^8.15.6",
     "@types/react": "^19.2.2",
     "@types/react-dom": "^19.2.2",
     "@vitejs/plugin-react": "^5.1.0",
     "concurrently": "^9.2.1",
+    "jsdom": "^29.1.1",
     "tailwindcss": "^4.1.17",
     "tsx": "^4.20.6",
     "typescript": "^5.9.3",
-    "vite": "^7.2.2"
+    "vite": "^7.2.2",
+    "vitest": "^4.1.12"
   }
 }

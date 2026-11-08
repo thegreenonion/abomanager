@@ -1,6 +1,6 @@
 # Abo — Vertragsmanager
 
-Lokale Einzelbenutzer-App mit React, TypeScript, Tailwind CSS, Express und PostgreSQL. Recharts stellt die Kostenverteilung und die Kostenvorschau dar. Das Dashboard zeigt ausschließlich aktive, bereits begonnene Verträge, Monats- und Jahreskosten, kommende Zahlungen und Kündigungsfristen. Suche und Kategorieauswahl filtern die Übersicht. Neue Verträge und Änderungen werden transaktional gespeichert. Ein Klick auf den Vertragstitel öffnet das vorausgefüllte Bearbeitungsformular.
+Lokale Einzelbenutzer-App mit React, TypeScript, Tailwind CSS, Express und PostgreSQL. Dashboard, Insights und Zahlungsübersicht zeigen Verträge, Kosten, Zahlungstermine und Kündigungsfristen. Vertragstitel öffnen die Detailseite; dort ist das Bearbeiten möglich. Neue Verträge können manuell oder aus lokal ausgewerteten Text-PDFs angelegt werden. Importierte Angaben werden vor dem Speichern geprüft und korrigiert. Änderungen werden transaktional gespeichert.
 
 ## Starten
 
@@ -38,6 +38,7 @@ Die neun zuvor lokal gespeicherten Verträge samt Bedingungen wurden in den Cont
 
 ```powershell
 npm.cmd test
+npm.cmd run test:ui # Automatisierte DOM-/Formulartests, keine visuelle Prüfung
 npm.cmd run test:integration # Benötigt die laufende Docker-Datenbank
 npm.cmd run build
 ```
@@ -113,3 +114,47 @@ Erinnerungen sind In-App-Hinweise, kein E-Mail-/Push-Versand. Termine werden bei
 Tages-, Wochen- und Kalendermonatsfristen sowie monatliche/jährliche Verlängerungen werden aus den ursprünglichen Vertragsbedingungen berechnet. Nach einer verstrichenen Frist wird die nächste kündbare Laufzeit angezeigt; für sieben Tage wird auf die vorherige verstrichene Frist hingewiesen. Ohne automatische Verlängerung bleibt eine bereits verstrichene Frist bis zum Vertragsende sichtbar. Vertragliche Sonderregeln wie Werktage oder Monatsende werden nicht angenommen.
 
 Verifikation: 16 Berechnungstests, Integrationstest für individuelle Abstände, Neuberechnung, Deduplizierung und Deaktivierung sowie Produktionsbuild erfolgreich.
+
+## Vertragsdetails
+
+Ein Klick auf Vertragstitel im Dashboard, bei Zahlungen, Erinnerungen oder teuersten Verträgen navigiert zu `#contracts/<uuid>`. `src/pages/ContractDetailPage.tsx` lädt die Daten über `GET /api/contracts/:id`. Direkte Links, Neuladen und Browsernavigation funktionieren wie bei den anderen Seiten. Bearbeiten erfolgt über den separaten Button; nach Speichern werden die Details neu geladen. Gemeinsame abgeleitete Vertragswerte liegen in `server/contract-view.ts`, Detailtypen in `src/types/contract-detail.ts`.
+
+Die Detailseite zeigt Bedingungen, Fristen, berechnete Fälligkeit, Jahres-/Monatsvergleich, Rang und Anteil an den jährlichen Vergleichskosten aller aktuell aktiven Verträge. Geplante oder inaktive Verträge erhalten keinen Anteil am aktiven Bestand. Tatsächlich bezahlte Gesamtkosten, Anzahl und Durchschnitt basieren ausschließlich auf `payments` mit `paid_at <= now()`. Unbezahlte oder zukünftig datierte Buchungen werden nicht als bezahlt gewertet. Fällige offene Buchungen werden separat angezeigt.
+
+Das Diagramm summiert tatsächliche Zahlungen nach Zahlungsmonat in Europe/Berlin für die letzten zwölf Monate. Die bezahlte Gesamtsumme umfasst alle historischen Buchungen, die Liste zeigt die zehn neuesten. Fehlende Buchungen bleiben fehlend; es werden keine vergangenen Zahlungen aus dem Vertragsbeginn oder aktuellen Preisen erfunden. Zahlungsdaten müssen in `payments` erfasst sein; ein Zahlungsimport/-formular ist noch nicht implementiert.
+
+Integration geprüft: getrennte Verträge, keine Zahlungen, bezahlte/offene/zukünftige Buchungen, Gesamtsumme, Durchschnitt, Jahresanteil, Rang und Diagrammaggregation. Tests nutzen ausschließlich eine isolierte Testdatenbank. Visuelle Browserprüfung steht aus.
+
+## Zahlungsübersicht
+
+Der eigene Reiter `#payments` lädt `src/pages/PaymentsPage.tsx` und verwendet `GET /api/payments/overview`. Die Berechnungen liegen in `server/payment-overview.ts`, die seitenspezifischen responsiven Styles in `src/pages/payments.css`.
+
+Der Kalender umfasst den aktuellen und die folgenden elf Monate, ausschließlich mit Fälligkeiten ab heute. Monatswechsel und Tagesauswahl filtern die Zahlungsliste; Vertragstitel führen zur Detailseite. Monatliche, vierteljährliche und jährliche Termine verwenden den gemeinsamen, am Vertragsbeginn verankerten Algorithmus einschließlich Monatsenden und Schaltjahren. Automatische Verlängerungen werden angenommen, feste Vertragsenden begrenzen die Prognose.
+
+Vorhandene Zahlungsbuchungen ersetzen die Prognose für denselben Vertrag und Abrechnungszeitraum (`period_start_date`), auch bei verschobenem Fälligkeitstag. Neue Buchungen müssen einen Zeitraum angeben. `booking_kind='full'` bezeichnet eine vollständige Buchung, `partial` Teilbeträge; bei Teilbeträgen wird nur ein verbleibender Rest prognostiziert. Vollständige Buchungen je Zeitraum und externe Importreferenzen sind durch eindeutige Indizes geschützt. Mehrdeutige Altbuchungen bleiben erhalten und lösen einen sichtbaren Hinweis aus. Offene Buchungen, als bezahlt erfasste Buchungen und Prognosen sind gekennzeichnet; Beispieldaten behalten ihre Kennzeichnung. Nur bereits erreichte Zahlungszeitpunkte gelten als bezahlt. Es erfolgt kein Bankabgleich.
+
+Das Belastungsdiagramm vergleicht volle fällige Beiträge mit rechnerischen Monatskosten (Jahresbetrag/12 bzw. Quartalsbetrag/3). Der aktuelle Monat enthält nur verbleibende Fälligkeiten. Monatskosten verwenden den vollen Vergleichswert für Verträge, die im jeweiligen Monat laufen oder beginnen; sie werden nicht tageweise anteilig berechnet.
+
+Dashboard, Kalender, Tages-/Monatsprognose, nächste fünf Zahlungsereignisse und nächste Zahlung je Vertrag verwenden dieselbe Berechnung in `server/payment-overview.ts` und denselben Datenzugriff in `server/payment-data.ts`. Nächste Zahlungen werden auch außerhalb des Diagrammzeitraums ermittelt. Offene überfällige Buchungen erscheinen separat; Kündigung oder Archivierung entfernt keine erfassten Verpflichtungen. Gekündigte laufende Verträge werden bis zum gespeicherten Ende weiter berücksichtigt, aber nicht verlängert.
+
+Enddaten sind exklusive Laufzeitgrenzen: ein Monatsvertrag vom 1. Januar bis 1. Februar ohne Verlängerung hat genau eine vorausbezahlte Rate. Die Laufzeitkennzahl zählt vollständig vergangene Tage und stoppt am festen bzw. gekündigten Ende. `current_end_date` beschreibt die laufende Periode; `cancellation_end_date` das nächste noch kündbare Ende und `renewal_committed` eine bereits gebundene Verlängerung. Erinnerungen beziehen sich auf dessen Kündigungsfrist.
+
+Im Formular sind ein fester Abbuchungstag (`billing_day`, leer = wie Vertragsbeginn) und ein fester Kündigungstag im letzten Laufzeitmonat (`notice_rule='month_day'`, `notice_day`) einstellbar. Erste Zahlung immer bei Vertragsbeginn, fehlende Monatstage werden gekürzt. Ein fester Kündigungstag liegt spätestens am letzten Tag vor der Laufzeitgrenze. Relative Fristen bleiben verfügbar. Bei Auswahl jährlicher Abrechnung setzt das Formular die Verlängerung automatisch auf jährlich; eine ausdrückliche manuelle Auswahl bleibt möglich.
+
+`npm run db:setup` ergänzt die Spalten und ordnet bestehende Zahlungen einmalig einem Zeitraum zu, ohne historische Beträge, Zahlungsdaten oder Vertragswerte zu ändern. Mehrdeutige Altzuordnungen werden nicht erzwungen. Die Migration ist wiederholbar.
+
+Verifiziert: 37 Berechnungstests, isolierter PostgreSQL-Integrationstest einschließlich gemeinsamer Prognosen, neuer Regeln, offener Verpflichtungen und Datenbankbeschränkungen sowie Produktionsbuild. Die visuelle Browserprüfung wurde von der automatischen Freigabeprüfung wegen weiterer privater Tabs im Browserfenster abgelehnt.
+
+## Lokaler PDF-Import
+
+„PDF importieren“ neben „Vertrag hinzufügen“ öffnet die Dateiauswahl mit Drag-and-drop. Unterstützt werden genau eine Text-PDF pro Import, höchstens 10 MB, 50 Seiten und 30 Sekunden Auswertungszeit. Scans ohne Text, passwortgeschützte und beschädigte Dateien erhalten konkrete Fehlermeldungen. Bei Dokumenten mit textlosen Seiten wird auf die nicht auswertbaren Seiten hingewiesen. OCR und externe KI-Dienste werden nicht verwendet.
+
+Der Ablauf ist Auswählen → Auslesen → Prüfen/Korrigieren → Vertrag speichern. Anbieter, Tarifname, EUR-Beitrag, Abrechnung, Beginn/Ende, Mindestlaufzeit, Kündigungsfrist, feste Monatstage und Verlängerung werden anhand üblicher deutscher und ergänzender englischer Beschriftungen erkannt. Die Erkennung ist regelbasiert und deckt nicht jedes Layout oder jede Klausel ab. Statusmarkierungen unterscheiden erkannte Angaben, Vorschläge, fehlende Werte und mehrere Kandidaten. Fundstellen zeigen Textausschnitte und Seitenzahlen.
+
+Rechnungsdatum und Leistungszeitraum ersetzen keinen Vertragsbeginn. Rechnungsbeträge ohne eindeutige Beitragszuordnung sind höchstens Vorschläge; Netto-, Rabatt- und Einmalbeträge werden nicht blind als wiederkehrende Preise übernommen. Explizite Mindestlaufzeiten und Enddaten haben Vorrang vor dem Zahlungsrhythmus. Ein ausdrücklich inklusive angegebener letzter Vertragstag wird in die exklusive Laufzeitgrenze umgerechnet. Nicht darstellbare Klauseln werden zur manuellen Prüfung markiert. Fehlende Pflichtangaben bleiben leer; insbesondere werden keine angeblich erkannten Kündigungsfristen erfunden. Vor dem Speichern ist die Bestätigung der geprüften Angaben erforderlich.
+
+`POST /api/contract-imports/extract` nimmt `multipart/form-data` mit einer Datei im Feld `document` entgegen und liefert `{document_kind,page_count,draft,fields,warnings,term_months}`. Die Feldmetadaten enthalten Status, Kandidaten und Fundstellen. Fehler enthalten `{error,code}`. Upload- und Analysefehler werden mit 400/408/413/415/422/503 gemeldet. Die Antwort ist nicht cachebar. Die Analyse ist unabhängig von PostgreSQL und führt keinerlei Datenbankoperationen aus. Erst das bestätigte Formular verwendet die bestehende `POST /api/contracts`-Schnittstelle. Der Import erzeugt keine Zahlungsbuchungen und aktualisiert keine vorhandenen Verträge.
+
+Die PDF wird mit Multer ausschließlich im Arbeitsspeicher angenommen und in einem zeitlich begrenzten Node-Worker mit PDF.js ausgelesen. Abbruch beendet den Worker; verspätete Antworten werden im Frontend ignoriert. PDFs werden nicht dauerhaft abgelegt, Dokumentinhalte nicht protokolliert und keine Inhalte an externe Dienste gesendet. Nach Verarbeitung oder Abbruch werden Referenzen auf die temporären Daten freigegeben. Schließen des Formulars verwirft den Entwurf. Es ist keine Datenbankmigration erforderlich.
+
+Aufteilung: `server/imports/` enthält Upload, Worker, Textextraktion und Erkennungsregeln; `shared/contract-input.ts` das gemeinsame Validierungsschema; `shared/contract-import.ts` die Importtypen und Grenzen; `src/components/contracts/` die gemeinsamen Dialoge, Formularlogik und Statusanzeigen. Das Paket `pdfjs-dist` bleibt serverseitig und gelangt nicht in den Frontend-Build. Formularprüfungen laufen mit Vitest und jsdom, ohne Browser oder visuelle Kontrolle. Parser- und API-Tests verwenden ausschließlich synthetisch erzeugte PDFs; der PostgreSQL-Integrationstest prüft, dass erst das bestätigte Speichern genau einen Vertrag und keine Zahlung anlegt.

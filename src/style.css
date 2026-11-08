@@ -4,6 +4,15 @@
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
 
 /* Shared rows keep labels, amounts and supporting text aligned across cards. */
+.stat-link{transition:background .18s,border-color .18s,color .18s}
+.stat-link:hover{background:#362c46;border-color:#71528f;color:#d6c4ff}
+.stat-link:active{background:#463457}
+@media(pointer:coarse){.stat-link{min-width:44px;min-height:44px}}
+.back-link{display:inline-flex;align-items:center;gap:8px;color:#baabcf;font-size:12px;min-height:40px;margin-bottom:12px}.back-link:hover{color:#e5d6fb}.detail-meta{display:flex;align-items:center;gap:12px;flex-wrap:wrap;color:#a19eac;font-size:12px;margin-top:12px}
+.contract-detail h1{overflow-wrap:anywhere}.contract-detail .stat-label{font-size:10px}.contract-detail .stat-foot{line-height:1.6}.contract-detail .stat-value{font-size:28px}
+.detail-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px;align-items:stretch}.detail-values{display:grid;grid-template-columns:1fr 1fr;gap:0 25px;padding:0 21px 20px;margin:0}.detail-values>div{padding:15px 0;border-top:1px solid #2c2d31}.detail-values dt{font-size:11px;color:#a69cb2;line-height:1.7}.detail-values dd{font-size:13px;color:#e2daed;margin:6px 0 0;line-height:1.7;overflow-wrap:anywhere}.detail-values small{font-size:10px;color:#a69cb2}.detail-critical dd,.detail-critical small{color:#f2b09a}.detail-payment-chart{height:300px;padding:0 10px}.contract-detail .empty>svg{margin:auto;color:#9e8ab9}
+@media(max-width:900px){.detail-grid{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:760px){.detail-values{padding:0 14px 16px;gap:0 14px}.detail-values dd{font-size:12px}.detail-payment-chart{height:250px}.contract-detail .stat-value{font-size:23px}.contract-detail .page-heading .primary{width:auto}}
 @media(min-width:1251px){
  .dashboard-grid>.right-column{position:relative;display:block;min-height:0}
  .right-column>.cancellation-panel{position:absolute;inset:0;display:flex;flex-direction:column;min-height:0}

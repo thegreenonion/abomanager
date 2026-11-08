@@ -2,7 +2,14 @@ import type {PoolClient} from 'pg';
 import {addDays,addMonths,currentTerm,deadline,type Terms} from './dates.ts';
 
 export function cancellationInfo(terms:Terms,today:string){
- const end=currentTerm(terms,today);
+ const currentEnd=currentTerm(terms,today);
+ let end=currentEnd;
+ const step=terms.renewal_rule==='yearly'?12:1;
+ let n=0;
+ if(terms.renewal_rule!=='none'){
+  while(addMonths(terms.end_date,n*step)<currentEnd)n++;
+  while(deadline(end,terms)<today){end=addMonths(terms.end_date,++n*step);if(n>12000)throw new Error('Kündigungstermin außerhalb des unterstützten Bereichs.');}
+ }
  let previousDeadline:string|null=null;
  if(terms.renewal_rule!=='none'&&end!==terms.end_date){
   const step=terms.renewal_rule==='yearly'?12:1;
@@ -10,7 +17,7 @@ export function cancellationInfo(terms:Terms,today:string){
   while(addMonths(terms.end_date,(index+1)*step)<end)index++;
   previousDeadline=deadline(addMonths(terms.end_date,index*step),terms);
  }
- return {current_end_date:end,cancellation_deadline:deadline(end,terms),previous_deadline:previousDeadline};
+ return {current_end_date:currentEnd,cancellation_end_date:end,renewal_committed:end>currentEnd,cancellation_deadline:deadline(end,terms),previous_deadline:previousDeadline};
 }
 
 // Reconcile schedules on reads and writes. No delivery is claimed: these are in-app reminders.
@@ -19,7 +26,7 @@ export async function syncReminders(client:PoolClient,today:string){
  const {rows}=await client.query("SELECT c.id,c.reminder_days,t.* FROM contracts c JOIN contract_terms t ON t.contract_id=c.id WHERE c.status='active'");
  for(const row of rows){
   const id=row.contract_id;
-  const applicable=row.renewal_rule!=='none'||row.end_date>=today;
+  const applicable=row.renewal_rule!=='none'||row.end_date>today;
   const cutoff=cancellationInfo(row,today).cancellation_deadline;
   const offsets:number[]=applicable?row.reminder_days:[];
   await client.query('DELETE FROM reminders WHERE contract_id=$1 AND sent_at IS NULL AND deadline_date IS NOT NULL AND (deadline_date<>$2 OR NOT (offset_days=ANY($3::int[])))',[id,cutoff,offsets]);
