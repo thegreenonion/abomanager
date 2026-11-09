@@ -5,11 +5,9 @@ import {syncReminders} from './reminders.ts';
 import {addMonths,todayBerlin,elapsedDays} from './dates.ts';
 import {loadPaymentOverview} from './payment-data.ts';
 import {contractInputSchema} from '../shared/contract-input.ts';
-import {contractImportRouter} from './imports/router.ts';
 import {contractView} from './contract-view.ts';
 
 const app=express(); app.use(express.json({limit:'32kb'}));
-app.use('/api/contract-imports',contractImportRouter);
 const input=contractInputSchema;
 app.get('/api/contracts',async(_req,res)=>{
  const syncClient=await pool.connect();

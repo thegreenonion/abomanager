@@ -1,6 +1,6 @@
 # Abo — Vertragsmanager
 
-Lokale Einzelbenutzer-App mit React, TypeScript, Tailwind CSS, Express und PostgreSQL. Dashboard, Insights und Zahlungsübersicht zeigen Verträge, Kosten, Zahlungstermine und Kündigungsfristen. Vertragstitel öffnen die Detailseite; dort ist das Bearbeiten möglich. Neue Verträge können manuell oder aus lokal ausgewerteten Text-PDFs angelegt werden. Importierte Angaben werden vor dem Speichern geprüft und korrigiert. Änderungen werden transaktional gespeichert.
+Lokale Einzelbenutzer-App mit React, TypeScript, Tailwind CSS, Express und PostgreSQL. Dashboard, Insights und Zahlungsübersicht zeigen Verträge, Kosten, Zahlungstermine und Kündigungsfristen. Vertragstitel öffnen die Detailseite; dort ist das Bearbeiten möglich. Neue Verträge werden manuell angelegt. Änderungen werden transaktional gespeichert.
 
 ## Starten
 
@@ -144,17 +144,3 @@ Im Formular sind ein fester Abbuchungstag (`billing_day`, leer = wie Vertragsbeg
 `npm run db:setup` ergänzt die Spalten und ordnet bestehende Zahlungen einmalig einem Zeitraum zu, ohne historische Beträge, Zahlungsdaten oder Vertragswerte zu ändern. Mehrdeutige Altzuordnungen werden nicht erzwungen. Die Migration ist wiederholbar.
 
 Verifiziert: 37 Berechnungstests, isolierter PostgreSQL-Integrationstest einschließlich gemeinsamer Prognosen, neuer Regeln, offener Verpflichtungen und Datenbankbeschränkungen sowie Produktionsbuild. Die visuelle Browserprüfung wurde von der automatischen Freigabeprüfung wegen weiterer privater Tabs im Browserfenster abgelehnt.
-
-## Lokaler PDF-Import
-
-„PDF importieren“ neben „Vertrag hinzufügen“ öffnet die Dateiauswahl mit Drag-and-drop. Unterstützt werden genau eine Text-PDF pro Import, höchstens 10 MB, 50 Seiten und 30 Sekunden Auswertungszeit. Scans ohne Text, passwortgeschützte und beschädigte Dateien erhalten konkrete Fehlermeldungen. Bei Dokumenten mit textlosen Seiten wird auf die nicht auswertbaren Seiten hingewiesen. OCR und externe KI-Dienste werden nicht verwendet.
-
-Der Ablauf ist Auswählen → Auslesen → Prüfen/Korrigieren → Vertrag speichern. Anbieter, Tarifname, EUR-Beitrag, Abrechnung, Beginn/Ende, Mindestlaufzeit, Kündigungsfrist, feste Monatstage und Verlängerung werden anhand üblicher deutscher und ergänzender englischer Beschriftungen erkannt. Die Erkennung ist regelbasiert und deckt nicht jedes Layout oder jede Klausel ab. Statusmarkierungen unterscheiden erkannte Angaben, Vorschläge, fehlende Werte und mehrere Kandidaten. Fundstellen zeigen Textausschnitte und Seitenzahlen.
-
-Rechnungsdatum und Leistungszeitraum ersetzen keinen Vertragsbeginn. Rechnungsbeträge ohne eindeutige Beitragszuordnung sind höchstens Vorschläge; Netto-, Rabatt- und Einmalbeträge werden nicht blind als wiederkehrende Preise übernommen. Explizite Mindestlaufzeiten und Enddaten haben Vorrang vor dem Zahlungsrhythmus. Ein ausdrücklich inklusive angegebener letzter Vertragstag wird in die exklusive Laufzeitgrenze umgerechnet. Nicht darstellbare Klauseln werden zur manuellen Prüfung markiert. Fehlende Pflichtangaben bleiben leer; insbesondere werden keine angeblich erkannten Kündigungsfristen erfunden. Vor dem Speichern ist die Bestätigung der geprüften Angaben erforderlich.
-
-`POST /api/contract-imports/extract` nimmt `multipart/form-data` mit einer Datei im Feld `document` entgegen und liefert `{document_kind,page_count,draft,fields,warnings,term_months}`. Die Feldmetadaten enthalten Status, Kandidaten und Fundstellen. Fehler enthalten `{error,code}`. Upload- und Analysefehler werden mit 400/408/413/415/422/503 gemeldet. Die Antwort ist nicht cachebar. Die Analyse ist unabhängig von PostgreSQL und führt keinerlei Datenbankoperationen aus. Erst das bestätigte Formular verwendet die bestehende `POST /api/contracts`-Schnittstelle. Der Import erzeugt keine Zahlungsbuchungen und aktualisiert keine vorhandenen Verträge.
-
-Die PDF wird mit Multer ausschließlich im Arbeitsspeicher angenommen und in einem zeitlich begrenzten Node-Worker mit PDF.js ausgelesen. Abbruch beendet den Worker; verspätete Antworten werden im Frontend ignoriert. PDFs werden nicht dauerhaft abgelegt, Dokumentinhalte nicht protokolliert und keine Inhalte an externe Dienste gesendet. Nach Verarbeitung oder Abbruch werden Referenzen auf die temporären Daten freigegeben. Schließen des Formulars verwirft den Entwurf. Es ist keine Datenbankmigration erforderlich.
-
-Aufteilung: `server/imports/` enthält Upload, Worker, Textextraktion und Erkennungsregeln; `shared/contract-input.ts` das gemeinsame Validierungsschema; `shared/contract-import.ts` die Importtypen und Grenzen; `src/components/contracts/` die gemeinsamen Dialoge, Formularlogik und Statusanzeigen. Das Paket `pdfjs-dist` bleibt serverseitig und gelangt nicht in den Frontend-Build. Formularprüfungen laufen mit Vitest und jsdom, ohne Browser oder visuelle Kontrolle. Parser- und API-Tests verwenden ausschließlich synthetisch erzeugte PDFs; der PostgreSQL-Integrationstest prüft, dass erst das bestätigte Speichern genau einen Vertrag und keine Zahlung anlegt.

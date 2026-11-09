@@ -7,7 +7,6 @@ import {readFile} from 'node:fs/promises';
 import {createServer} from 'node:net';
 import pg from 'pg';
 import {todayBerlin,addDays,addMonths} from './dates.ts';
-import {textPdf} from './imports/pdf-fixture.ts';
 
 test('Vertragsbearbeitung: Persistenz, Validierung und unbekannte IDs',async()=>{
  const database=`abomanager_test_${Date.now()}`;
@@ -132,18 +131,6 @@ test('Vertragsbearbeitung: Persistenz, Validierung und unbekannte IDs',async()=>
    const expiredId=(await expiredResponse.json()).id;
    const expiredDetails=await (await fetch(base+'/'+expiredId)).json();assert.equal(expiredDetails.statistics.active_days,31);
    assert.equal(expiredDetails.contract.next_payment,null);
-   const counts=async()=> (await inspection.query('SELECT (SELECT count(*)::int FROM contracts) AS contracts,(SELECT count(*)::int FROM payments) AS payments')).rows[0];
-   const beforeImport=await counts();
-   const pdf=textPdf([['Vertrag','Anbieter: Import GmbH','Tarif: Import Pro','Vertragsbeginn: 01.01.2026','Vertragsende: 01.01.2028','Monatlich brutto: 19,99 EUR','Notice period: 14 days','No automatic renewal']]);
-   const multipart=new FormData();multipart.append('document',new Blob([new Uint8Array(pdf).buffer],{type:'application/pdf'}),'import.pdf');
-   const extractionResponse=await fetch(`http://127.0.0.1:${port}/api/contract-imports/extract`,{method:'POST',body:multipart});assert.equal(extractionResponse.status,200);
-   const extraction=await extractionResponse.json();assert.equal(extraction.draft.price_cents,1999);
-   assert.deepEqual(await counts(),beforeImport,'Analyzing a PDF must not persist any contracts or payments');
-   const approved={...extraction.draft,provider:'Manually corrected',price_cents:2299,reminder_days:[30,14,7]};
-   const approvedResponse=await request('POST','',approved);assert.equal(approvedResponse.status,201,JSON.stringify(await approvedResponse.clone().json()));
-   const approvedId=(await approvedResponse.json()).id;
-   const imported=(await (await fetch(base+'/'+approvedId)).json()).contract;assert.equal(imported.provider,'Manually corrected');assert.equal(imported.price_cents,2299);
-   const afterImport=await counts();assert.equal(afterImport.contracts,beforeImport.contracts+1);assert.equal(afterImport.payments,beforeImport.payments);
 
   }finally{await inspection.end();}
  }finally{
