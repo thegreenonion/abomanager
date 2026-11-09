@@ -5,14 +5,14 @@ import {deadline,elapsedDays,nextPayment,currentTerm} from './dates.ts';
 import {cancellationInfo} from './reminders.ts';
 import {renewalAfterBillingChange} from '../shared/calendar.ts';
 const c:PaymentContract={id:'a',name:'A',provider:'A',price_cents:10000,billing_interval:'monthly',start_date:'2026-01-10',end_date:'2027-01-10',renewal_rule:'monthly',notice_period:14,notice_unit:'days'};
-const booking=(values:Partial<Booking>={}):Booking=>({id:'p',contract_id:'a',due_date:'2026-11-08',amount_cents:10000,paid_at:'2026-11-08T00:00:00Z',is_example:false,...values});
+const booking=(values:Partial<Booking>={}):Booking=>({id:'p',contract_id:'a',period_start_date:'2026-11-10',amount_cents:10000,paid_at:'2026-11-08T00:00:00Z',...values});
 test('Verschobene und vorzeitig bezahlte Buchungen ersetzen denselben Abrechnungszeitraum',()=>{
  const result=paymentOverview([c],[booking()],'2026-11-09');
  assert.equal(result.months[0].amount_cents,0);assert.equal(result.daily_forecast.reduce((s,p)=>s+p.amount_cents,0),0);
  assert.equal(result.next_payments[0].day,'2026-12-10');
 });
 test('Explizite Periodenzuordnung funktioniert auch bei Verschiebung über Monatsgrenzen',()=>{
- const result=paymentOverview([c],[booking({due_date:'2026-12-05',period_start_date:'2026-11-10'})],'2026-11-01');
+ const result=paymentOverview([c],[booking({period_start_date:'2026-11-10'})],'2026-11-09');
  assert.equal(result.months[0].amount_cents,0);
  assert.equal(result.events.filter(e=>e.day==='2026-11-10').length,0);
  assert.equal(result.months[1].amount_cents,10000);
@@ -30,23 +30,15 @@ test('Nächste Jahreszahlung bleibt außerhalb des Diagrammzeitraums sichtbar',(
  const result=paymentOverview([{...c,billing_interval:'yearly',start_date:'2024-11-10'}],[],'2026-11-11');
  assert.equal(result.events.length,0);assert.equal(result.next_payments[0].day,'2027-11-10');
 });
-test('Teilzahlungen erzeugen nur den unbezahlten Rest, offene Raten werden nicht doppelt addiert',()=>{
- const result=paymentOverview([c],[booking({amount_cents:3000,booking_kind:'partial'}),booking({id:'q',due_date:'2026-11-12',amount_cents:2000,paid_at:null,booking_kind:'partial'})],'2026-11-09');
- assert.equal(result.months[0].amount_cents,7000);
- assert.equal(result.events.find(e=>e.kind==='forecast')?.amount_cents,5000);
+test('Mehrere historische Zahlungen bleiben erhalten, ohne zusaetzliche Prognose',()=>{
+ const result=paymentOverview([c],[booking({amount_cents:3000}),booking({id:'q',amount_cents:2000})],'2026-11-08');
+ assert.equal(result.events.filter(e=>e.kind==='paid').reduce((sum,e)=>sum+e.amount_cents,0),5000);
+ assert.equal(result.months[0].amount_cents,0);
 });
-test('Doppelte Referenzen zählen einmal; gleiche Teilbeträge mit eigenen Referenzen zählen separat',()=>{
- const first=booking({external_reference:'bank-1',booking_kind:'partial',amount_cents:2000});
- const result=paymentOverview([c],[first,{...first,id:'duplicate'},{...first,id:'second',external_reference:'bank-2'}],'2026-11-09');
- assert.equal(result.months[0].amount_cents,6000);assert.equal(result.warnings.length,1);
-});
-test('Mehrere vollständige Legacy-Buchungen werden als Konflikt sichtbar',()=>{
- const result=paymentOverview([c],[booking(),booking({id:'q'})],'2026-11-08');
- assert.equal(result.warnings.length,1);assert.equal(result.months[0].amount_cents,0);
-});
-test('Offene Buchungen bleiben nach Kündigung und nach ihrem Fälligkeitsdatum sichtbar',()=>{
- const result=paymentOverview([{...c,status:'cancelled',end_date:'2026-10-01'}],[booking({paid_at:null,due_date:'2026-10-10'}),booking({id:'q',paid_at:null,due_date:'2026-11-20'})],'2026-11-08');
- assert.equal(result.overdue_cents,10000);assert.equal(result.months[0].amount_cents,10000);assert.equal(result.upcoming[0].kind,'recorded');
+test('Gleiche Betraege mit verschiedenen Zahlungs-IDs bleiben eigenstaendig',()=>{
+ const first=booking({amount_cents:2000});
+ const result=paymentOverview([c],[first,{...first,id:'second'}],'2026-11-08');
+ assert.equal(result.events.filter(e=>e.kind==='paid').length,2);assert.equal(result.warnings.length,0);
 });
 test('Gekündigte laufende Verträge erzeugen Beiträge bis zum Ende, niemals darüber hinaus',()=>{
  const result=paymentOverview([{...c,status:'cancelled',end_date:'2026-12-10'}],[],'2026-11-01');

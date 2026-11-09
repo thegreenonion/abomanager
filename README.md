@@ -4,6 +4,11 @@ Lokale Einzelbenutzer-App mit React, TypeScript, Tailwind CSS, Express und Postg
 
 ## Starten
 
+Für den Raspberry Pi neben dem bestehenden Pendelplaner gibt es eine
+[Installationsanleitung mit Nginx und systemd](deploy/raspberry-pi/README.md).
+Der Abomanager verwendet dort 8081 (Web), 3001 (lokale API) und 55432 (lokaler
+PostgreSQL-Zugriff); der Pendelplaner behält 8080 und 3000.
+
 Voraussetzungen: Node.js 22.18+ (native TypeScript-Ausführung) und eine laufende Docker-Engine mit Compose.
 
 ### Mit Docker starten
@@ -20,6 +25,18 @@ Frontend: http://127.0.0.1:5173 · API: http://127.0.0.1:3001
 
 `db:up` startet PostgreSQL 17 im Container `abomanager-db-1` und wartet auf den Healthcheck. Der Datenbankport ist ausschließlich auf `127.0.0.1:5432` veröffentlicht. Der Container startet mit der Docker-Engine automatisch wieder (`unless-stopped`). Der npm-Helfer verwendet die erreichbare native Docker-Engine, alternativ Docker in der WSL-Distribution `Ubuntu-24.04`.
 
+### Im lokalen Netzwerk starten
+
+Bei laufender Datenbank startet dieser Befehl Backend und Frontend gemeinsam:
+
+```powershell
+npm run dev:lan
+```
+
+Auf dem Handy im selben Netzwerk die von Vite angezeigte Network-Adresse öffnen, beispielsweise `http://PC-IP:5173`. Windows muss Node.js den eingehenden Zugriff im privaten Netzwerk erlauben. Der PC und der Startprozess müssen weiterlaufen. Port 5173 muss frei sein; einen bereits laufenden Entwicklungsserver vorher beenden. Unter PowerShell kann alternativ `npm.cmd run dev:lan` verwendet werden.
+
+API-Anfragen laufen über den vorhandenen Vite-Proxy. Backend und PostgreSQL bleiben auf dem PC lokal gebunden. Die App hat keinen Login und sollte nur in einem vertrauenswürdigen lokalen Netzwerk erreichbar sein.
+
 Weitere Befehle:
 
 ```powershell
@@ -28,7 +45,7 @@ npm.cmd run db:logs
 npm.cmd run db:down
 ```
 
-`db:setup` erstellt die Tabellen und legt acht fiktive Verträge an, sofern die Vertragstabelle leer ist. Wiederholte Aufrufe überschreiben keine Daten. Beispieldaten sind keine echten Anbieterpreise. PostgreSQL muss vor `db:setup` erreichbar sein. Zugangsdaten und Verbindungsadresse für die lokale Entwicklung stehen in `.env.example`; `.env` ist aus Git ausgeschlossen. Die Compose-Zugangsdaten gelten nur für die lokale Entwicklung.
+`db:setup` erstellt und aktualisiert die Datenbankstruktur, ohne Beispieldaten anzulegen oder vorhandene Daten zu ersetzen. PostgreSQL muss vorher erreichbar sein. Zugangsdaten stehen in `.env.example`; `.env` ist aus Git ausgeschlossen. Die Compose-Zugangsdaten gelten nur für die lokale Entwicklung.
 
 Die Daten liegen im persistenten Docker-Volume `abomanager_postgres_data` und bleiben nach Neuladen, Container-Neustarts und `db:down` erhalten. `docker compose down -v` löscht das Volume. Keine lokalen Ersatzdaten bei Datenbankausfällen.
 
@@ -59,7 +76,7 @@ Kündigungsfristen: Tage, Wochen oder Kalendermonate vor dem Vertragsende. Die F
 
 Docker-Umstellung: PostgreSQL 17.11 im Container `abomanager-db-1` ist healthy. Nach Container-Neustart wurden alle vier Tabellen vollständig mit der Sicherung verglichen: 9 Verträge, 9 Vertragsbedingungen, 0 Erinnerungen und 0 Zahlungen, jeweils identisch. Die Express-API liefert HTTP 200 und alle neun Verträge aus dem Container. Produktionsbuild und vier Datumstests bestehen weiterhin.
 
-Am 08.11.2026 erfolgreich geprüft: TypeScript und Produktionsbuild, vier Datumslogik-Tests, API-Abruf über den Vite-Proxy, Ablehnung ungültiger Eingaben, transaktionales Speichern eines zusätzlichen fiktiven GitHub-Pro-Vertrags (400 Cent), erneuter Abruf und Erhalt der acht ursprünglichen Datensätze nach PostgreSQL-Neustart. Die lokale Datenbank enthält dadurch aktuell neun Beispielverträge. Browserprüfung für Desktop und Smartphone war wegen eines nicht verfügbaren Browser-Zugriffshosts nicht möglich; responsive Darstellung und Dialogbedienung sind daher noch visuell zu verifizieren.
+Am 08.11.2026 erfolgreich geprüft: TypeScript und Produktionsbuild, vier Datumslogik-Tests, API-Abruf über den Vite-Proxy, Ablehnung ungültiger Eingaben, transaktionales Speichern eines zusätzlichen fiktiven GitHub-Pro-Vertrags (400 Cent), erneuter Abruf und Erhalt der acht ursprünglichen Datensätze nach PostgreSQL-Neustart. Die damaligen Beispieldaten wurden inzwischen vollständig entfernt. Browserprüfung für Desktop und Smartphone war wegen eines nicht verfügbaren Browser-Zugriffshosts nicht möglich; responsive Darstellung und Dialogbedienung sind daher noch visuell zu verifizieren.
 
 Vertragsbearbeitung geprüft: Integrationstest mit isolierter PostgreSQL-Testdatenbank für Erstellen, Bearbeiten aller Felder, erneutes Laden, unveränderte Vertrags-ID, ungültige Preise/Datumswerte und unbekannte IDs. Die Testdatenbank wird anschließend entfernt; vorhandene Verträge bleiben unberührt.
 
@@ -121,7 +138,7 @@ Ein Klick auf Vertragstitel im Dashboard, bei Zahlungen, Erinnerungen oder teuer
 
 Die Detailseite zeigt Bedingungen, Fristen, berechnete Fälligkeit, Jahres-/Monatsvergleich, Rang und Anteil an den jährlichen Vergleichskosten aller aktuell aktiven Verträge. Geplante oder inaktive Verträge erhalten keinen Anteil am aktiven Bestand. Tatsächlich bezahlte Gesamtkosten, Anzahl und Durchschnitt basieren ausschließlich auf `payments` mit `paid_at <= now()`. Unbezahlte oder zukünftig datierte Buchungen werden nicht als bezahlt gewertet. Fällige offene Buchungen werden separat angezeigt.
 
-Das Diagramm summiert tatsächliche Zahlungen nach Zahlungsmonat in Europe/Berlin für die letzten zwölf Monate. Die bezahlte Gesamtsumme umfasst alle historischen Buchungen, die Liste zeigt die zehn neuesten. Fehlende Buchungen bleiben fehlend; es werden keine vergangenen Zahlungen aus dem Vertragsbeginn oder aktuellen Preisen erfunden. Zahlungsdaten müssen in `payments` erfasst sein; ein Zahlungsimport/-formular ist noch nicht implementiert.
+Das Diagramm summiert gespeicherte Zahlungen nach `paid_at` in Europe/Berlin für die letzten zwölf Monate. Die Gesamtsumme umfasst alle historischen Buchungen, die Liste zeigt die zehn neuesten. Fällige Beiträge werden automatisch in `payments` gespeichert, einschließlich nachgeholter Termine seit Vertragsbeginn beim ersten Abgleich. Ein Bankabgleich oder manuelles Zahlungsformular ist nicht implementiert.
 
 Integration geprüft: getrennte Verträge, keine Zahlungen, bezahlte/offene/zukünftige Buchungen, Gesamtsumme, Durchschnitt, Jahresanteil, Rang und Diagrammaggregation. Tests nutzen ausschließlich eine isolierte Testdatenbank. Visuelle Browserprüfung steht aus.
 
@@ -131,11 +148,11 @@ Der eigene Reiter `#payments` lädt `src/pages/PaymentsPage.tsx` und verwendet `
 
 Der Kalender umfasst den aktuellen und die folgenden elf Monate, ausschließlich mit Fälligkeiten ab heute. Monatswechsel und Tagesauswahl filtern die Zahlungsliste; Vertragstitel führen zur Detailseite. Monatliche, vierteljährliche und jährliche Termine verwenden den gemeinsamen, am Vertragsbeginn verankerten Algorithmus einschließlich Monatsenden und Schaltjahren. Automatische Verlängerungen werden angenommen, feste Vertragsenden begrenzen die Prognose.
 
-Vorhandene Zahlungsbuchungen ersetzen die Prognose für denselben Vertrag und Abrechnungszeitraum (`period_start_date`), auch bei verschobenem Fälligkeitstag. Neue Buchungen müssen einen Zeitraum angeben. `booking_kind='full'` bezeichnet eine vollständige Buchung, `partial` Teilbeträge; bei Teilbeträgen wird nur ein verbleibender Rest prognostiziert. Vollständige Buchungen je Zeitraum und externe Importreferenzen sind durch eindeutige Indizes geschützt. Mehrdeutige Altbuchungen bleiben erhalten und lösen einen sichtbaren Hinweis aus. Offene Buchungen, als bezahlt erfasste Buchungen und Prognosen sind gekennzeichnet; Beispieldaten behalten ihre Kennzeichnung. Nur bereits erreichte Zahlungszeitpunkte gelten als bezahlt. Es erfolgt kein Bankabgleich.
+Gespeicherte Zahlungen ersetzen die Prognose für denselben Vertrag und Abrechnungszeitraum (`period_start_date`). Mehrere historische Zahlungen je Zeitraum bleiben als einzelne Buchungen erhalten und werden unverändert summiert. Sobald mindestens eine Buchung vorhanden ist, wird für diesen Zeitraum kein weiterer Beitrag erzeugt. Es erfolgt kein Bankabgleich.
 
 Das Belastungsdiagramm vergleicht volle fällige Beiträge mit rechnerischen Monatskosten (Jahresbetrag/12 bzw. Quartalsbetrag/3). Der aktuelle Monat enthält nur verbleibende Fälligkeiten. Monatskosten verwenden den vollen Vergleichswert für Verträge, die im jeweiligen Monat laufen oder beginnen; sie werden nicht tageweise anteilig berechnet.
 
-Dashboard, Kalender, Tages-/Monatsprognose, nächste fünf Zahlungsereignisse und nächste Zahlung je Vertrag verwenden dieselbe Berechnung in `server/payment-overview.ts` und denselben Datenzugriff in `server/payment-data.ts`. Nächste Zahlungen werden auch außerhalb des Diagrammzeitraums ermittelt. Offene überfällige Buchungen erscheinen separat; Kündigung oder Archivierung entfernt keine erfassten Verpflichtungen. Gekündigte laufende Verträge werden bis zum gespeicherten Ende weiter berücksichtigt, aber nicht verlängert.
+Dashboard, Kalender, Tages-/Monatsprognose, nächste fünf Zahlungsereignisse und nächste Zahlung je Vertrag verwenden dieselbe Berechnung in `server/payment-overview.ts` und denselben Datenzugriff in `server/payment-data.ts`. Nächste Zahlungen werden auch außerhalb des Diagrammzeitraums ermittelt. Kündigung oder Archivierung entfernt keine gespeicherten Zahlungen. Gekündigte laufende Verträge werden bis zum gespeicherten Ende weiter berücksichtigt, aber nicht verlängert.
 
 Enddaten sind exklusive Laufzeitgrenzen: ein Monatsvertrag vom 1. Januar bis 1. Februar ohne Verlängerung hat genau eine vorausbezahlte Rate. Die Laufzeitkennzahl zählt vollständig vergangene Tage und stoppt am festen bzw. gekündigten Ende. `current_end_date` beschreibt die laufende Periode; `cancellation_end_date` das nächste noch kündbare Ende und `renewal_committed` eine bereits gebundene Verlängerung. Erinnerungen beziehen sich auf dessen Kündigungsfrist.
 
@@ -144,3 +161,25 @@ Im Formular sind ein fester Abbuchungstag (`billing_day`, leer = wie Vertragsbeg
 `npm run db:setup` ergänzt die Spalten und ordnet bestehende Zahlungen einmalig einem Zeitraum zu, ohne historische Beträge, Zahlungsdaten oder Vertragswerte zu ändern. Mehrdeutige Altzuordnungen werden nicht erzwungen. Die Migration ist wiederholbar.
 
 Verifiziert: 37 Berechnungstests, isolierter PostgreSQL-Integrationstest einschließlich gemeinsamer Prognosen, neuer Regeln, offener Verpflichtungen und Datenbankbeschränkungen sowie Produktionsbuild. Die visuelle Browserprüfung wurde von der automatischen Freigabeprüfung wegen weiterer privater Tabs im Browserfenster abgelehnt.
+
+## Automatische Zahlungsbuchungen
+
+Zukünftige Zahlungstermine werden aus den Vertragsbedingungen berechnet. Sobald der Tag in Europe/Berlin erreicht ist, legt der Server die Zahlung mit `paid_at` auf 00:00 Uhr dieses Tages an. Das ist eine automatische Annahme, kein Bankabgleich.
+
+Der Abgleich läuft beim Serverstart, jede Minute und vor API-Anfragen; beim Speichern eines Vertrags wird ebenfalls abgeglichen. Während der Server ausgeschaltet ist, findet keine Verarbeitung statt. Fehlende vergangene Termine werden beim nächsten Start nachgetragen, beim ersten Abgleich seit Vertragsbeginn. Vorhandene Buchungen werden berücksichtigt. Monatliche, vierteljährliche und jährliche Rhythmen, Monatsenden, Schaltjahre, feste Abbuchungstage sowie exklusive Vertragsenden verwenden dieselbe Kalenderlogik wie die Prognose.
+
+`contracts.payments_synced_through` hält bereits verarbeitete Tage fest. Vertragsänderungen erzeugen dadurch keine neuen historischen Raten für schon verarbeitete Tage und ändern gespeicherte Zahlungen nicht. Transaktionssperren, der Verarbeitungsstand und die Prüfung vorhandener Zeitraumbuchungen verhindern doppelte automatische Buchungen bei parallelen Anfragen. Fehler beim Abgleich werden protokolliert; API-Anfragen melden einen Fehler statt unvollständiger Daten. Schema vor dem Start mit `npm run db:setup` aktualisieren.
+
+Gespeicherte Zahlungen werden in Diagrammen, Kalender und Tabellen nach `paid_at` (deutsche Ortszeit) dargestellt. Die Detailtabelle zeigt nur das Zahlungsdatum. Prognosen verwenden die berechneten Zahlungstermine.
+
+Die Zahlungsattribute `due_date`, `booking_kind` und `is_example` sind entfernt. `db:setup` migriert alte Daten transaktional und wiederholbar: vorhandenes `paid_at` bleibt unverändert, fehlendes wird aus dem bisherigen Fälligkeitstag in Europe/Berlin übernommen. Fehlende Zeitraumzuordnungen werden ebenfalls ergänzt. Beträge, IDs und Einzelbuchungen bleiben erhalten; Teilbuchungen werden weder zusammengefasst noch aufgefüllt. `paid_at` und `period_start_date` sind danach Pflichtfelder.
+
+## Datenbankoptimierungen
+
+`payments` besitzt nur noch `id`, `contract_id`, `amount_cents`, `paid_at` und `period_start_date`. Das ungenutzte Feld `external_reference` und sein Index sind entfernt. Die Migration bricht bei befuellten Referenzen ab, statt Informationen zu verwerfen. Alle weiteren gespeicherten Werte bleiben unveraendert.
+
+Datenbankpruefungen entsprechen der Formularvalidierung: positive Vertragspreise bis 100.000.000 Cent, gueltige Textlaengen, hoechstens zehn Erinnerungstage zwischen 1 und 365 ohne NULL-Werte, Kuendigungsfristen von 1 bis 365, Datumsbereich 1900 bis 2200, Ende nach Beginn und erforderlicher fester Kuendigungstag. Ungueltige Altdaten fuehren zum Rollback; sie werden weder geloescht noch automatisch korrigiert. Redundante Positivitaetspruefungen sowie die durch NOT NULL ersetzte Zeitraumpruefung sind entfernt.
+
+`payments_period_idx(contract_id,period_start_date)` und `reminders_schedule_idx(contract_id,deadline_date,offset_days)` decken Vertragszuordnungen ab; die separaten Indizes auf contract_id sind entfernt. `payments_history_idx(contract_id,paid_at DESC,id)` unterstuetzt die Detailabfrage samt Sortierung.
+
+Der Zahlungsabgleich prueft zunaechst ohne Zeilensperren, ob laufende oder nachzuholende Vertraege unverarbeitete Tage haben. Nur betroffene Vertraege und die Buchungen ihrer unverarbeiteten Zeitraeume werden geladen. Bereits verarbeitete Tage werden direkt uebersprungen. Nach der Transaktionssperre wird erneut geprueft, damit parallele Abgleiche keine doppelten Zahlungen erzeugen. Geplante Vertraege werden erst ab Vertragsbeginn verarbeitet.

@@ -6,7 +6,9 @@ import {once} from 'node:events';
 import {readFile} from 'node:fs/promises';
 import {createServer} from 'node:net';
 import pg from 'pg';
+import type {PoolClient} from 'pg';
 import {todayBerlin,addDays,addMonths} from './dates.ts';
+import {syncDuePayments} from './payment-sync.ts';
 
 test('Vertragsbearbeitung: Persistenz, Validierung und unbekannte IDs',async()=>{
  const database=`abomanager_test_${Date.now()}`;
@@ -18,7 +20,47 @@ test('Vertragsbearbeitung: Persistenz, Validierung und unbekannte IDs',async()=>
   const url=new URL(process.env.DATABASE_URL!);url.pathname='/'+database;
   const client=new pg.Client({connectionString:url.toString()});
   await client.connect();
-  try{await client.query(await readFile(new URL('./schema.sql',import.meta.url),'utf8'));}finally{await client.end();}
+  try{
+   const schema=await readFile(new URL('./schema.sql',import.meta.url),'utf8');
+   await client.query(schema);
+   // Simulate an old installation, including split payments and a missing paid_at.
+   await client.query("ALTER TABLE payments ADD COLUMN due_date date; ALTER TABLE payments ADD COLUMN booking_kind text DEFAULT 'full'; ALTER TABLE payments ADD COLUMN is_example boolean DEFAULT false; ALTER TABLE payments ALTER COLUMN paid_at DROP NOT NULL; ALTER TABLE payments ALTER COLUMN period_start_date DROP NOT NULL; ALTER TABLE payments DROP CONSTRAINT IF EXISTS payments_require_period");
+   const legacyId=(await client.query("INSERT INTO contracts(name,provider,price_cents,billing_interval) VALUES('Legacy','Legacy',2900,'monthly') RETURNING id")).rows[0].id;
+   await client.query("INSERT INTO payments(contract_id,amount_cents,due_date,paid_at,period_start_date,booking_kind,is_example) VALUES($1,1000,'2024-02-29','2024-03-02T10:00:00Z','2024-02-29','partial',true),($1,1900,'2024-02-29',NULL,NULL,'partial',false),($1,2900,'2099-01-01',NULL,'2099-01-01','full',false)",[legacyId]);
+   const originalRows=(await client.query('SELECT id,contract_id,amount_cents,paid_at FROM payments ORDER BY id')).rows;
+   await client.query(schema);
+   const migrated=(await client.query("SELECT id,contract_id,amount_cents,paid_at,period_start_date::text FROM payments ORDER BY id")).rows;
+   assert.equal(migrated.length,3);
+   for(let i=0;i<migrated.length;i++){
+    assert.equal(migrated[i].id,originalRows[i].id);assert.equal(migrated[i].contract_id,originalRows[i].contract_id);assert.equal(migrated[i].amount_cents,originalRows[i].amount_cents);
+    assert.ok(migrated[i].paid_at);assert.ok(migrated[i].period_start_date);
+    if(originalRows[i].paid_at)assert.equal(migrated[i].paid_at.toISOString(),originalRows[i].paid_at.toISOString());
+   }
+   assert.equal(migrated.find(p=>p.amount_cents===1900).paid_at.toISOString(),'2024-02-28T23:00:00.000Z');
+   const columns=(await client.query("SELECT column_name FROM information_schema.columns WHERE table_schema='public' AND table_name='payments'")).rows.map(r=>r.column_name);
+   for(const removed of ['due_date','booking_kind','is_example','external_reference'])assert.ok(!columns.includes(removed));
+   await client.query(schema);
+   assert.deepEqual((await client.query('SELECT id,contract_id,amount_cents,paid_at,period_start_date::text FROM payments ORDER BY id')).rows,migrated,'Migration must be repeatable without changing payments');
+   // Reject invalid direct database writes, independently of the API validation.
+   for(const invalid of ["price_cents=0","price_cents=100000001","name='   '","provider=repeat('x',101)","category=repeat('x',81)","reminder_days=ARRAY[0]","reminder_days=ARRAY[366]","reminder_days=ARRAY[NULL]::int[]","reminder_days=ARRAY[1,2,3,4,5,6,7,8,9,10,11]"]){
+    await assert.rejects(client.query(`UPDATE contracts SET ${invalid} WHERE id=$1`,[legacyId]),(error:any)=>error.code==='23514');
+   }
+   await client.query("INSERT INTO contract_terms(contract_id,start_date,end_date,notice_period,notice_unit,renewal_rule) VALUES($1,'2024-01-01','2024-02-01',14,'days','monthly')",[legacyId]);
+   for(const invalid of ["end_date=start_date","start_date='1899-01-01'","end_date='2201-01-01'","notice_period=366","notice_period=0","notice_rule='month_day',notice_day=NULL"]){
+    await assert.rejects(client.query(`UPDATE contract_terms SET ${invalid} WHERE contract_id=$1`,[legacyId]),(error:any)=>error.code==='23514');
+   }
+   // An installation with real references must never silently lose those values.
+   await client.query('ALTER TABLE payments ADD COLUMN external_reference text');
+   await client.query("UPDATE payments SET external_reference='keep-me' WHERE id=$1",[migrated[0].id]);
+   await assert.rejects(client.query(schema),/Externe Zahlungsreferenzen vorhanden/);
+   assert.equal((await client.query('SELECT external_reference FROM payments WHERE id=$1',[migrated[0].id])).rows[0].external_reference,'keep-me');
+   await client.query('UPDATE payments SET external_reference=NULL');
+   await client.query(schema);
+   const indexes=(await client.query("SELECT indexname FROM pg_indexes WHERE schemaname='public'")).rows.map(r=>r.indexname);
+   for(const removed of ['payments_contract_idx','reminders_contract_idx','payments_reference_idx'])assert.ok(!indexes.includes(removed));
+   assert.ok(indexes.includes('payments_history_idx'));assert.ok(indexes.includes('payments_period_idx'));assert.ok(indexes.includes('reminders_schedule_idx'));
+   await client.query('DELETE FROM contracts WHERE id=$1',[legacyId]);
+  }finally{await client.end();}
   const socket=createServer();socket.listen(0,'127.0.0.1');await once(socket,'listening');
   const address=socket.address();assert(address&&typeof address!=='string');const port=address.port;
   await new Promise<void>(resolve=>socket.close(()=>resolve()));
@@ -76,6 +118,23 @@ test('Vertragsbearbeitung: Persistenz, Validierung und unbekannte IDs',async()=>
   assert.deepEqual(reminderContract.reminder_days,[21,5]);
   const inspection=new pg.Client({connectionString:url.toString()});await inspection.connect();
   try{
+   // Catch up only affected contracts; archived/future/already processed rows stay untouched.
+   await inspection.query('BEGIN');
+   try{
+    const ids:string[]=[];
+    for(const [interval,startDate] of [['monthly','2024-01-31'],['quarterly','2024-01-15'],['yearly','2024-02-29']]){
+     const cid=(await inspection.query("INSERT INTO contracts(name,provider,price_cents,billing_interval) VALUES('Backlog','Test',1000,$1) RETURNING id",[interval])).rows[0].id;ids.push(cid);
+     await inspection.query("INSERT INTO contract_terms(contract_id,start_date,end_date,notice_period,notice_unit,renewal_rule) VALUES($1,$2,'2025-01-31',14,'days','monthly')",[cid,startDate]);
+    }
+    assert.deepEqual(await syncDuePayments(inspection as unknown as PoolClient,'2024-03-31'),{contracts:3,payments:5});
+    const caughtUp=(await inspection.query('SELECT * FROM payments WHERE contract_id=ANY($1::uuid[]) ORDER BY id',[ids])).rows;
+    assert.equal(caughtUp.length,5);
+    const queries:string[]=[];
+    const tracked={query:(sql:string,args:unknown[])=>{queries.push(sql);return inspection.query(sql,args);}} as unknown as PoolClient;
+    assert.deepEqual(await syncDuePayments(tracked,'2024-03-31'),{contracts:0,payments:0});
+    assert.equal(queries.length,1);assert.match(queries[0],/SELECT EXISTS/);assert.ok(!queries[0].includes('FOR UPDATE'));
+    assert.deepEqual((await inspection.query('SELECT * FROM payments WHERE contract_id=ANY($1::uuid[]) ORDER BY id',[ids])).rows,caughtUp);
+   }finally{await inspection.query('ROLLBACK');}
    let records=await inspection.query("SELECT offset_days,deadline_date::text AS cutoff,(remind_at AT TIME ZONE 'Europe/Berlin')::date::text AS remind_on FROM reminders WHERE contract_id=$1 ORDER BY offset_days DESC",[id]);
    assert.equal(records.rowCount,2,'Wiederholte Abrufe dürfen keine doppelten Erinnerungen anlegen');
    for(const record of records.rows){assert.equal(record.cutoff,reminderContract.cancellation_deadline);assert.equal(record.remind_on,addDays(record.cutoff,-record.offset_days));}
@@ -85,26 +144,30 @@ test('Vertragsbearbeitung: Persistenz, Validierung und unbekannte IDs',async()=>
    assert.equal(records.rowCount,1);assert.equal(records.rows[0].offset_days,10);assert.equal(records.rows[0].cutoff,'2028-03-08');
    assert.equal((await request('PUT','/'+id,{...changed,reminder_days:[]})).status,200);
    assert.equal((await inspection.query('SELECT 1 FROM reminders WHERE contract_id=$1',[id])).rowCount,0);
+   const beforeConcurrent=(await inspection.query('SELECT count(*)::int AS count FROM payments')).rows[0].count;
+   await Promise.all(Array.from({length:5},()=>fetch(`http://127.0.0.1:${port}/api/dashboard`)));
+   assert.equal((await inspection.query('SELECT count(*)::int AS count FROM payments')).rows[0].count,beforeConcurrent,'Parallel requests must not duplicate payments');
    const emptyDetails=await fetch(base+'/'+scheduledId);
    assert.equal(emptyDetails.status,200);
    const empty=await emptyDetails.json();assert.equal(empty.statistics.paid_total_cents,0);assert.equal(empty.payments.length,0);assert.equal(empty.statistics.annual_share_percent,null);
    assert.equal((await fetch(base+'/invalid')).status,400);
    assert.equal((await fetch(base+'/00000000-0000-4000-8000-000000000000')).status,404);
-   await inspection.query("INSERT INTO payments(contract_id,amount_cents,due_date,paid_at,period_start_date,booking_kind) VALUES($1,1000,$3,now()-interval '1 day',$3,'partial'),($1,2000,$3,now()-interval '35 days',$3,'partial'),($1,500,$3,NULL,$3,'partial'),($1,9000,$3,now()+interval '1 month',$3,'partial'),($2,4000,$3,now()-interval '1 day',$4,'full')",[id,scheduledId,todayBerlin(),start]);
+   const baseline=await (await fetch(base+'/'+id)).json();
+   await inspection.query("INSERT INTO payments(contract_id,amount_cents,paid_at,period_start_date) VALUES($1,1000,now()-interval '1 day',$3),($1,2000,now()-interval '35 days',$3),($1,500,now(),$3),($1,9000,now()+interval '1 month',$3),($2,4000,now()-interval '1 day',$4)",[id,scheduledId,todayBerlin(),start]);
    const detailResponse=await fetch(base+'/'+id);assert.equal(detailResponse.status,200);
    const detail=await detailResponse.json();
    assert.equal(detail.contract.id,id);assert.equal(detail.contract.name,updated.name);
-   assert.equal(detail.statistics.paid_total_cents,3000);assert.equal(detail.statistics.paid_count,2);assert.equal(detail.statistics.average_payment_cents,1500);
-   assert.equal(detail.statistics.open_due_cents,9500);assert.equal(detail.statistics.open_due_count,2);
+   assert.equal(detail.statistics.paid_total_cents,baseline.statistics.paid_total_cents+3500);assert.equal(detail.statistics.paid_count,baseline.statistics.paid_count+3);assert.equal(detail.statistics.average_payment_cents,Math.round((baseline.statistics.paid_total_cents+3500)/(baseline.statistics.paid_count+3)));
+   assert.equal(detail.statistics.open_due_cents,0);assert.equal(detail.statistics.open_due_count,0);
    assert.equal(detail.statistics.annual_cost_cents,5196);assert.equal(detail.statistics.annual_share_percent,100);assert.equal(detail.statistics.annual_rank,1);
-   assert.equal(detail.history.length,12);assert.equal(detail.history.reduce((sum:number,point:{amount_cents:number})=>sum+point.amount_cents,0),3000);
-   assert.equal(detail.payments.length,2);
+   assert.equal(detail.history.length,12);assert.equal(detail.history.reduce((sum:number,point:{amount_cents:number})=>sum+point.amount_cents,0),baseline.history.reduce((sum:number,point:{amount_cents:number})=>sum+point.amount_cents,0)+3500);
+   assert.equal(detail.payments.length,baseline.payments.length+3);
    const overviewResponse=await fetch(`http://127.0.0.1:${port}/api/payments/overview`);
    assert.equal(overviewResponse.status,200);
    const overview=await overviewResponse.json();
    assert.equal(overview.months.length,12);
    assert.ok(!overview.events.some((event:{contract_id:string;kind:string})=>event.contract_id===scheduledId&&event.kind==='forecast'),'Early payment settles the initial period');
-   assert.equal(overview.events.filter((event:{kind:string})=>event.kind==='paid').length,3);
+   assert.equal(overview.events.filter((event:{kind:string})=>event.kind==='paid').length,1);
    assert.ok(overview.events.every((event:{day:string})=>event.day>=todayBerlin()));
    const dashboardAfter=await (await fetch(`http://127.0.0.1:${port}/api/dashboard`)).json();
    assert.deepEqual(dashboardAfter.forecast,overview.months);
@@ -117,15 +180,14 @@ test('Vertragsbearbeitung: Persistenz, Validierung und unbekannte IDs',async()=>
    assert.equal((await request('PUT','/'+id,{...changed,billing_day:null,notice_rule:'relative',notice_day:null})).status,200);
    const reset=(await (await fetch(base+'/'+id)).json()).contract;assert.equal(reset.billing_day,null);assert.equal(reset.notice_rule,'relative');
    assert.equal((await request('POST','',{...original,end_date:original.start_date})).status,400);
-   await inspection.query("INSERT INTO payments(contract_id,amount_cents,due_date,period_start_date,external_reference) VALUES($1,100,$2,$3,'unique-bank-reference')",[scheduledId,addDays(start,1),addMonths(start,12)]);
-   await assert.rejects(inspection.query("INSERT INTO payments(contract_id,amount_cents,due_date,period_start_date,external_reference) VALUES($1,100,$2,$3,'unique-bank-reference')",[scheduledId,addDays(start,1),addMonths(start,12)]),(error:any)=>error.code==='23505');
-   await assert.rejects(inspection.query("INSERT INTO payments(contract_id,amount_cents,due_date,period_start_date) VALUES($1,100,$2,$3)",[scheduledId,addDays(start,1),addMonths(start,12)]),(error:any)=>error.code==='23505');
+   await inspection.query("INSERT INTO payments(contract_id,amount_cents,paid_at,period_start_date) VALUES($1,100,$2::date::timestamp AT TIME ZONE 'Europe/Berlin',$3)",[scheduledId,addDays(start,1),addMonths(start,12)]);
    await inspection.query("UPDATE contracts SET status='cancelled' WHERE id=$1",[scheduledId]);
-   await inspection.query('INSERT INTO payments(contract_id,amount_cents,due_date,period_start_date) VALUES($1,777,$2,$2)',[scheduledId,addDays(todayBerlin(),-2)]);
+   await inspection.query("INSERT INTO payments(contract_id,amount_cents,paid_at,period_start_date) VALUES($1,777,$2::date::timestamp AT TIME ZONE 'Europe/Berlin',$2)",[scheduledId,addDays(todayBerlin(),-2)]);
    const cancelledOverview=await (await fetch(`http://127.0.0.1:${port}/api/payments/overview`)).json();
-   assert.ok(cancelledOverview.overdue.some((e:{contract_id:string;amount_cents:number})=>e.contract_id===scheduledId&&e.amount_cents===777));
-   assert.ok(cancelledOverview.events.some((e:{contract_id:string;kind:string})=>e.contract_id===scheduledId&&e.kind==='recorded'));
-   await assert.rejects(inspection.query('INSERT INTO payments(contract_id,amount_cents,due_date) VALUES($1,100,$2)',[id,start]),(error:any)=>error.code==='23514');
+   assert.ok(!cancelledOverview.overdue.some((e:{contract_id:string;amount_cents:number})=>e.contract_id===scheduledId&&e.amount_cents===777));
+   assert.ok((await inspection.query('SELECT paid_at FROM payments WHERE contract_id=$1 AND amount_cents=777',[scheduledId])).rows[0].paid_at);
+   assert.ok(cancelledOverview.events.some((e:{contract_id:string;kind:string})=>e.contract_id===scheduledId&&e.kind==='forecast'));
+   await assert.rejects(inspection.query("INSERT INTO payments(contract_id,amount_cents,paid_at) VALUES($1,100,$2::date::timestamp AT TIME ZONE 'Europe/Berlin')",[id,start]),(error:any)=>error.code==='23502');
    const expired={...original,name:'Ended',billing_interval:'monthly',renewal_rule:'none',start_date:'2020-01-01',end_date:'2020-02-01'};
    const expiredResponse=await request('POST','',expired);assert.equal(expiredResponse.status,201);
    const expiredId=(await expiredResponse.json()).id;

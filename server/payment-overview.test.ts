@@ -15,11 +15,11 @@ test('Quartals- und Jahresbeiträge bleiben volle Abbuchungen, Vergleich verteil
  assert.equal(result.months[1].monthly_cents,5000);
 });
 test('Buchungen ersetzen Prognosen und bezahlte Beiträge sind nicht erneut fällig',()=>{
- const result=paymentOverview([base],[{id:'p',contract_id:'a',due_date:'2024-01-31',amount_cents:9999,paid_at:'2024-01-31T10:00:00Z',is_example:true},{id:'q',contract_id:'a',due_date:'2024-02-29',amount_cents:11000,paid_at:null,is_example:false}],'2024-01-31');
+ const result=paymentOverview([base],[{id:'p',contract_id:'a',period_start_date:'2024-01-31',amount_cents:9999,paid_at:'2024-01-31T10:00:00Z'},{id:'q',contract_id:'a',period_start_date:'2024-02-29',amount_cents:11000,paid_at:'2024-02-29T00:00:00Z'}],'2024-01-31');
  assert.equal(result.events.length,12);
- assert.equal(result.events[0].kind,'paid');assert.equal(result.events[0].is_example,true);
+ assert.equal(result.events[0].kind,'paid');
  assert.equal(result.months[0].amount_cents,0);
- assert.equal(result.events[1].kind,'recorded');assert.equal(result.months[1].amount_cents,11000);
+ assert.equal(result.events[1].kind,'forecast');assert.equal(result.months[1].amount_cents,11000);
 });
 test('Keine vergangenen Termine, keine Beiträge nach festem Ende, geplante Starts berücksichtigt',()=>{
  const result=paymentOverview([{...base,renewal_rule:'none'},{...base,id:'b',start_date:'2024-04-15',end_date:'2024-05-15',renewal_rule:'none'}],[],'2024-02-15');

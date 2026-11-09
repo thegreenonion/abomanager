@@ -5,8 +5,10 @@
   "type": "module",
   "scripts": {
     "dev": "concurrently -k \"npm:dev:server\" \"npm:dev:client\"",
+    "dev:lan": "concurrently -k \"npm:dev:server\" \"npm:dev:client:lan\"",
     "dev:server": "node --watch server/index.ts",
     "dev:client": "vite --host 127.0.0.1",
+    "dev:client:lan": "vite --host 0.0.0.0 --port 5173 --strictPort",
     "build": "tsc --noEmit && vite build",
     "start": "node server/index.ts",
     "db:setup": "node server/setup.ts",

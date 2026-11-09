@@ -11,6 +11,7 @@ export function CostForecast({contracts,loading}:ContractPanelProps){
  const daily=range==='days';
  const formatTick=(value:string)=>daily?new Intl.DateTimeFormat('de-DE',{day:'2-digit',month:'2-digit'}).format(new Date(value+'T12:00:00')):month(value);
  const [forecast,setForecast]=useState<Forecast[]>([]);
+ const points=range==='days'?dailyForecast:forecast;
  const [forecastError,setForecastError]=useState('');
  const [forecastLoading,setForecastLoading]=useState(true);
  const [attempt,setAttempt]=useState(0);
@@ -33,14 +34,14 @@ export function CostForecast({contracts,loading}:ContractPanelProps){
  return (
   <article className="dashboard-panel forecast-panel">
    <div className="section-title"><div><h2><ChartNoAxesCombined size={18}/> Kostenentwicklung</h2><p>Fällige Beiträge ab heute · {daily?'nächste 21 Tage':'nächste 12 Monate'}</p></div></div>
-   <div className="forecast-tabs" role="tablist" aria-label="Zeitraum der Kostenentwicklung" onKeyDown={event=>{if(!['ArrowLeft','ArrowRight','Home','End'].includes(event.key))return;event.preventDefault();const next=event.key==='Home'?'months':event.key==='End'?'days':range==='months'?'days':'months';setRange(next);document.getElementById('forecast-tab-'+next)?.focus();}}>
-    <button id="forecast-tab-months" role="tab" aria-selected={!daily} aria-controls="forecast-panel" tabIndex={daily?-1:0} onClick={()=>setRange('months')}>12 Monate</button>
+   <div className="forecast-tabs" role="tablist" aria-label="Zeitraum der Kostenentwicklung" onKeyDown={event=>{if(!['ArrowLeft','ArrowRight','Home','End'].includes(event.key))return;event.preventDefault();const next=event.key==='Home'?'days':event.key==='End'?'months':range==='months'?'days':'months';setRange(next);document.getElementById('forecast-tab-'+next)?.focus();}}>
     <button id="forecast-tab-days" role="tab" aria-selected={daily} aria-controls="forecast-panel" tabIndex={daily?0:-1} onClick={()=>setRange('days')}>21 Tage</button>
+    <button id="forecast-tab-months" role="tab" aria-selected={!daily} aria-controls="forecast-panel" tabIndex={daily?-1:0} onClick={()=>setRange('months')}>12 Monate</button>
    </div>
    <div id="forecast-panel" role="tabpanel" aria-labelledby={'forecast-tab-'+range}>
-   {forecastLoading||loading?<p className="empty" role="status">Kostenvorschau wird berechnet …</p>:forecastError?<div className="insight-error" role="alert"><p>{forecastError}</p><button onClick={()=>setAttempt(value=>value+1)}><RefreshCw size={15}/>Erneut versuchen</button></div>:<>
+   {forecastLoading||loading?<p className="empty" role="status">Kostenvorschau wird berechnet …</p>:forecastError?<div className="insight-error" role="alert"><p>{forecastError}</p><button onClick={()=>setAttempt(value=>value+1)}><RefreshCw size={15}/>Erneut versuchen</button></div>:!points.some(point=>point.amount_cents>0)?<p className="empty">{daily?'In den nächsten 21 Tagen sind keine Beiträge fällig.':'In den nächsten 12 Monaten sind keine Beiträge fällig.'}</p>:<>
     <div className="forecast-chart" aria-label={daily?'Fällige Beiträge pro Tag, heute und die folgenden 20 Tage':'Fällige Beiträge pro Monat'}>
-     <ResponsiveContainer width="100%" height="100%"><AreaChart data={daily?dailyForecast:forecast} margin={{top:15,right:14,left:0,bottom:0}} accessibilityLayer>
+     <ResponsiveContainer width="100%" height="100%"><AreaChart data={points} margin={{top:15,right:14,left:0,bottom:0}} accessibilityLayer>
       <defs><linearGradient id="cost-forecast-fill" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#b6a0ee" stopOpacity={0.28}/><stop offset="100%" stopColor="#b6a0ee" stopOpacity={0.01}/></linearGradient></defs>
       <CartesianGrid stroke="#2b2c32" vertical={false} strokeDasharray="3 5"/>
       <XAxis dataKey="month" tickFormatter={formatTick} stroke="#3b3b44" tick={{fill:'#a19eac',fontSize:10}} tickLine={false} minTickGap={25} dy={8}/>
