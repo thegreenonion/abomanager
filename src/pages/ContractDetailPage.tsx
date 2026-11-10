@@ -6,7 +6,9 @@ import type {ContractDetail} from '../types/contract-detail';
 import {money,date,month,days} from '../lib/format';
 import {tooltipStyle} from '../components/charts/theme';
 
-export default function ContractDetailPage({id,version,onEdit}:{id:string;version:number;onEdit:(contract:Contract)=>void}){
+export default function ContractDetailPage({id,version,onEdit,onCancelled,backToArchive=false}:{id:string;version:number;onEdit:(contract:Contract)=>void;onCancelled?:()=>void;backToArchive?:boolean}){
+ const [cancelling,setCancelling]=useState(false),[cancelError,setCancelError]=useState('');
+ async function cancel(){setCancelling(true);setCancelError('');try{const response=await fetch(`/api/contracts/${id}/cancel`,{method:'POST'});const body=await response.json();if(!response.ok)throw new Error(body.error||'Die Kündigung konnte nicht gespeichert werden.');setAttempt(value=>value+1);onCancelled?.();}catch(error){setCancelError(error instanceof Error?error.message:'Die Kündigung konnte nicht gespeichert werden.');}finally{setCancelling(false);}}
  const [data,setData]=useState<ContractDetail|null>(null),[error,setError]=useState(''),[loading,setLoading]=useState(true),[attempt,setAttempt]=useState(0);
  useEffect(()=>{
   const controller=new AbortController();setLoading(true);setError('');
@@ -17,15 +19,19 @@ export default function ContractDetailPage({id,version,onEdit}:{id:string;versio
   void load();return ()=>controller.abort();
  },[id,version,attempt]);
  if(loading)return <p className="empty" role="status">Vertragsdetails werden geladen …</p>;
- if(error||!data)return <><a className="back-link" href="#dashboard"><ArrowLeft size={16}/>Zum Dashboard</a><div className="error" role="alert"><p>{error||'Vertrag nicht verfügbar.'}</p><button onClick={()=>setAttempt(value=>value+1)}><RefreshCw size={16}/>Erneut versuchen</button></div></>;
+ if(error||!data)return <><a className="back-link" href={backToArchive?"#archive":"#dashboard"}><ArrowLeft size={16}/>{backToArchive?"Zum Archiv":"Zum Dashboard"}</a><div className="error" role="alert"><p>{error||'Vertrag nicht verfügbar.'}</p><button onClick={()=>setAttempt(value=>value+1)}><RefreshCw size={16}/>Erneut versuchen</button></div></>;
  const {contract:c,statistics:s,today}=data;
  const percent=s.annual_share_percent===null?null:new Intl.NumberFormat('de-DE',{maximumFractionDigits:2}).format(s.annual_share_percent)+' %';
  const remaining=days(c.cancellation_deadline,today);
  const interval=c.billing_interval==='yearly'?'pro Jahr':c.billing_interval==='quarterly'?'pro Quartal':'pro Monat';
- const status=c.status==='archived'?'Archiviert':c.status==='cancelled'?'Gekündigt':c.start_date>today?'Geplant':c.renewal_rule==='none'&&c.end_date<=today?'Beendet':'Aktiv';
+ const effectiveEnd=c.cancellation_effective_date??c.end_date;
+ const inactive=c.status==='archived'||((c.status==='cancelled'||c.renewal_rule==='none')&&effectiveEnd<=today);
+ const status=c.status==='archived'?'Inaktiv':c.status==='cancelled'?'Gekündigt':c.start_date>today?'Geplant':c.renewal_rule==='none'&&c.end_date<=today?'Beendet':'Aktiv';
  return <div className="contract-detail">
-  <a className="back-link" href="#dashboard"><ArrowLeft size={16}/>Zum Dashboard</a>
-  <div className="page-heading"><div><h1>{c.name}</h1><div className="detail-meta"><span>{c.provider}</span><span className="category">{c.category}</span><span className={status==='Aktiv'?'active-badge':'planned-badge'}>{status}</span></div></div><button className="primary" onClick={()=>onEdit(c)}><Pencil size={16}/>Vertrag bearbeiten</button></div>
+  <a className="back-link" href={backToArchive?"#archive":"#dashboard"}><ArrowLeft size={16}/>{backToArchive?"Zum Archiv":"Zum Dashboard"}</a>
+  <div className="page-heading"><div><h1>{c.name}</h1><div className="detail-meta"><span>{c.provider}</span><span className="category">{c.category}</span><span className={status==='Aktiv'?'active-badge':'planned-badge'}>{status}</span></div></div><div className="contract-actions"><button className="primary" onClick={()=>onEdit(c)}><Pencil size={16}/>Vertrag bearbeiten</button>{c.status==='active'&&(c.renewal_rule!=='none'||c.end_date>today)&&<button className="cancel-contract" disabled={cancelling} onClick={()=>void cancel()}>{cancelling?'Kündigung wird gespeichert …':'Vertrag kündigen'}</button>}</div></div>
+  {cancelError&&<p className="form-error" role="alert">{cancelError}</p>}
+  {(inactive||c.cancellation_effective_date)&&<div className="cancellation-confirmation" role="status">{inactive?`Vertrag seit ${date(effectiveEnd)} inaktiv. Es werden keine weiteren Beiträge gebucht.`:`Gekündigt zum ${date(effectiveEnd)}. Bis dahin bleibt der Vertrag aktiv und wird in den Kosten berücksichtigt.`}</div>}
   <section className="stats" aria-label="Vertragskennzahlen">
    <article className="stat featured"><div className="stat-label">Abrechnungsbetrag<span className="icon-box"><Wallet size={18}/></span></div><div className="stat-value">{money(c.price_cents)}</div><div className="stat-foot"><span className={'billing-badge billing-'+c.billing_interval}>{interval}</span></div></article>
    <article className="stat"><div className="stat-label">Anteil an jährlichen Gesamtkosten<span className="icon-box"><ChartPie size={18}/></span></div><div className="stat-value">{percent??'—'}</div><div className="stat-foot">{percent?'Anteil am aktuell aktiven Vertragsbestand':'Nicht im aktuell aktiven Vertragsbestand'}</div></article>
@@ -34,7 +40,7 @@ export default function ContractDetailPage({id,version,onEdit}:{id:string;versio
   </section>
   <div className="detail-grid">
    <section className="dashboard-panel"><div className="section-title"><h2>Vertragsbedingungen</h2></div><dl className="detail-values">
-    <div><dt>Vertragsbeginn</dt><dd>{date(c.start_date)}</dd></div><div><dt>Erstes Vertragsende</dt><dd>{date(c.end_date)}</dd></div>
+    <div><dt>Vertragsbeginn</dt><dd>{date(c.start_date)}</dd></div><div><dt>Erstes Vertragsende</dt><dd>{date(c.initial_end_date??c.end_date)}</dd></div>
     <div><dt>Ende der aktuellen Laufzeit</dt><dd>{date(c.current_end_date)}</dd></div><div><dt>Nächstmögliches Kündigungsende</dt><dd>{date(c.cancellation_end_date)}{c.renewal_committed&&<small>Verlängerung bereits durch verstrichene Frist gebunden</small>}</dd></div><div className={remaining>=0&&remaining<=7?'detail-critical':''}><dt>Letzter Kündigungstag</dt><dd>{date(c.cancellation_deadline)}<small>{remaining<0?'Frist verstrichen':remaining===0?'Heute':`In ${remaining} Tagen`}</small></dd></div>
     <div><dt>Kündigungsfrist</dt><dd>{c.notice_rule==='month_day'?`Bis zum ${c.notice_day}. im letzten Laufzeitmonat`:`${c.notice_period} ${c.notice_unit==='months'?'Monat(e)':c.notice_unit==='weeks'?'Woche(n)':'Tag(e)'} vor Vertragsende`}</dd></div><div><dt>Automatische Verlängerung</dt><dd>{c.renewal_rule==='none'?'Keine':c.renewal_rule==='yearly'?'Um ein Jahr':'Um einen Monat'}</dd></div>
     <div><dt>Nächste offene Zahlung</dt><dd>{c.next_payment?date(c.next_payment):'Keine weitere'}{c.next_payment&&<small>{money(c.next_payment_amount_cents??c.price_cents)}</small>}</dd></div><div><dt>Abbuchungstag</dt><dd>{c.billing_day?c.billing_day+'. des Abrechnungsmonats':'Wie Vertragsbeginn'}<small>Erste Zahlung immer bei Vertragsbeginn</small></dd></div><div><dt>Erinnerungen vor Kündigungsfrist</dt><dd>{c.reminder_days.length?c.reminder_days.join(', ')+' Tage vorher':'Deaktiviert'}</dd></div>

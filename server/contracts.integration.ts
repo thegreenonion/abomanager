@@ -8,6 +8,8 @@ import {createServer} from 'node:net';
 import pg from 'pg';
 import type {PoolClient} from 'pg';
 import {todayBerlin,addDays,addMonths} from './dates.ts';
+import {syncContractEnds} from './contract-lifecycle.ts';
+import {cancellationInfo} from './reminders.ts';
 import {syncDuePayments} from './payment-sync.ts';
 
 test('Vertragsbearbeitung: Persistenz, Validierung und unbekannte IDs',async()=>{
@@ -188,11 +190,82 @@ test('Vertragsbearbeitung: Persistenz, Validierung und unbekannte IDs',async()=>
    assert.ok((await inspection.query('SELECT paid_at FROM payments WHERE contract_id=$1 AND amount_cents=777',[scheduledId])).rows[0].paid_at);
    assert.ok(cancelledOverview.events.some((e:{contract_id:string;kind:string})=>e.contract_id===scheduledId&&e.kind==='forecast'));
    await assert.rejects(inspection.query("INSERT INTO payments(contract_id,amount_cents,paid_at) VALUES($1,100,$2::date::timestamp AT TIME ZONE 'Europe/Berlin')",[id,start]),(error:any)=>error.code==='23502');
+   // Cancelling a renewed contract must freeze its reachable end, not its first end.
+   const beforeCancel=(await (await fetch(base+'/'+id)).json());
+   const expectedEnd=cancellationInfo(beforeCancel.contract,todayBerlin()).cancellation_end_date;
+   const cancelResponse=await request('POST','/'+id+'/cancel',{});
+   assert.equal(cancelResponse.status,200);
+   assert.equal((await cancelResponse.json()).cancellation_effective_date,expectedEnd);
+   const afterCancel=await (await fetch(base+'/'+id)).json();
+   assert.equal(afterCancel.contract.status,'cancelled');
+   assert.equal(afterCancel.contract.end_date,expectedEnd);
+   assert.equal(afterCancel.contract.initial_end_date,beforeCancel.contract.initial_end_date);
+   assert.equal(afterCancel.contract.current_end_date,expectedEnd);
+   assert.equal(afterCancel.contract.cancellation_end_date,expectedEnd);
+   assert.equal(afterCancel.statistics.paid_count,beforeCancel.statistics.paid_count);
+   assert.equal(afterCancel.statistics.annual_share_percent,100);
+   assert.equal((await request('POST','/'+id+'/cancel',{})).status,409);
+   assert.equal((await request('POST','/invalid/cancel',{})).status,400);
+   const cancelledForecast=await (await fetch(`http://127.0.0.1:${port}/api/payments/overview`)).json();
+   assert.ok(cancelledForecast.next_payments.filter((e:any)=>e.contract_id===id).every((e:any)=>e.day<expectedEnd));
+   assert.equal((await inspection.query('SELECT count(*)::int AS n FROM reminders WHERE contract_id=$1 AND sent_at IS NULL',[id])).rows[0].n,0);
+   // Simulate reaching the recorded end: reads must archive, exclude statistics,
+   // retain every existing payment and never book a new period at the end.
+   await inspection.query('UPDATE contracts SET cancellation_effective_date=$2 WHERE id=$1',[id,todayBerlin()]);
+   const endedList=await (await fetch(base)).json();
+   assert.ok(!endedList.contracts.some((c:any)=>c.id===id));
+   const endedDetail=await (await fetch(base+'/'+id)).json();
+   assert.equal(endedDetail.contract.status,'archived');
+   assert.equal(endedDetail.contract.next_payment,null);
+   assert.equal(endedDetail.statistics.annual_share_percent,null);
+   assert.equal(endedDetail.statistics.paid_count,beforeCancel.statistics.paid_count);
+   assert.equal(endedDetail.statistics.paid_total_cents,beforeCancel.statistics.paid_total_cents);
+   const endedForecast=await (await fetch(`http://127.0.0.1:${port}/api/payments/overview`)).json();
+   assert.ok(!endedForecast.next_payments.some((e:any)=>e.contract_id===id));
+   // Persisted renewals retain anchors across separate reconciliations.
+   await inspection.query('BEGIN');
+   try{
+    const monthlyId=(await inspection.query("INSERT INTO contracts(name,provider,price_cents,billing_interval) VALUES('Anchor month','Test',100,'monthly') RETURNING id")).rows[0].id;
+    const yearlyId=(await inspection.query("INSERT INTO contracts(name,provider,price_cents,billing_interval) VALUES('Anchor year','Test',100,'yearly') RETURNING id")).rows[0].id;
+    await inspection.query("INSERT INTO contract_terms(contract_id,start_date,end_date,initial_end_date,notice_period,notice_unit,renewal_rule) VALUES($1,'2020-01-01','2024-01-31','2024-01-31',7,'days','monthly'),($2,'2020-01-01','2024-02-29','2024-02-29',7,'days','yearly')",[monthlyId,yearlyId]);
+    const readEnd=async(cid:string)=>(await inspection.query('SELECT end_date,initial_end_date FROM contract_terms WHERE contract_id=$1',[cid])).rows[0];
+    await syncContractEnds(inspection,'2024-01-31');
+    assert.deepEqual(await readEnd(monthlyId),{end_date:'2024-02-29',initial_end_date:'2024-01-31'});
+    await syncContractEnds(inspection,'2024-02-29');
+    assert.equal((await readEnd(monthlyId)).end_date,'2024-03-31');
+    assert.equal((await readEnd(yearlyId)).end_date,'2025-02-28');
+    await syncContractEnds(inspection,'2028-02-28');
+    assert.equal((await readEnd(yearlyId)).end_date,'2028-02-29');
+    await inspection.query("UPDATE contracts SET status='cancelled',cancellation_effective_date='2028-03-31' WHERE id=$1",[monthlyId]);
+    await inspection.query("UPDATE contract_terms SET end_date='2028-03-31' WHERE contract_id=$1",[monthlyId]);
+    await syncContractEnds(inspection,'2030-01-01');
+    assert.equal((await readEnd(monthlyId)).end_date,'2028-03-31');
+   }finally{await inspection.query('ROLLBACK');}
    const expired={...original,name:'Ended',billing_interval:'monthly',renewal_rule:'none',start_date:'2020-01-01',end_date:'2020-02-01'};
    const expiredResponse=await request('POST','',expired);assert.equal(expiredResponse.status,201);
    const expiredId=(await expiredResponse.json()).id;
    const expiredDetails=await (await fetch(base+'/'+expiredId)).json();assert.equal(expiredDetails.statistics.active_days,31);
    assert.equal(expiredDetails.contract.next_payment,null);
+   // Archive includes cancellations that have ended and expired fixed terms,
+   // while keeping pending cancellations and active contracts outside it.
+   await inspection.query("INSERT INTO payments(contract_id,amount_cents,paid_at,period_start_date) VALUES($1,999,$2::date::timestamp AT TIME ZONE 'Europe/Berlin',$2)",[expiredId,addDays(todayBerlin(),10)]);
+   const archiveResponse=await fetch(`http://127.0.0.1:${port}/api/archive`);
+   assert.equal(archiveResponse.status,200);
+   const archive=await archiveResponse.json();
+   const archivedCancellation=archive.contracts.find((c:any)=>c.id===id);
+   const archivedFixed=archive.contracts.find((c:any)=>c.id===expiredId);
+   assert.ok(archivedCancellation);assert.ok(archivedFixed);
+   assert.ok(!archive.contracts.some((c:any)=>c.id===scheduledId));
+   assert.equal(archivedCancellation.paid_total_cents,beforeCancel.statistics.paid_total_cents);
+   assert.equal(archivedCancellation.paid_count,beforeCancel.statistics.paid_count);
+   assert.equal(archivedCancellation.end_date,todayBerlin());
+   assert.equal(archivedFixed.active_days,31);
+   assert.equal(archivedFixed.start_date,'2020-01-01');assert.equal(archivedFixed.end_date,'2020-02-01');
+   assert.equal(archivedFixed.paid_total_cents,expiredDetails.statistics.paid_total_cents);
+   assert.equal(archivedFixed.paid_count,expiredDetails.statistics.paid_count);
+   assert.equal(archivedFixed.average_payment_cents,expiredDetails.statistics.average_payment_cents);
+   assert.equal(archivedFixed.first_payment_date,'2020-01-01');assert.equal(archivedFixed.last_payment_date,'2020-01-01');
+
 
   }finally{await inspection.end();}
  }finally{

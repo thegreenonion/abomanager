@@ -1,6 +1,13 @@
 /* The application shell and dashboard share the same night-blue palette. */
 :root{background:#080f1b;color:#edf2fa;--surface:#101c2c;--line:#26374a;--muted:#acb9ca;--mint:#91edce}
 body{background:#080f1b}
+.contract-actions{display:flex;gap:12px;flex-wrap:wrap}
+.cancel-contract{border-color:#986453;background:#352725;color:#ffd1b9;min-height:44px}
+.cancel-contract:hover{background:#50332b}
+.cancelled-badge{display:inline-flex;align-items:center;gap:5px;border:1px solid #846444;border-radius:5px;padding:4px 6px;background:#352b22;color:#f2cf95;font-size:11px}
+.cancelled-badge i{background:#f2cf95}
+.cancellation-confirmation{padding:18px 20px;border:1px solid #716044;background:#29291f;border-radius:12px;margin-bottom:24px;line-height:1.7;color:#f2d9ac}
+.cancellation-confirmation small{font-size:12px;margin-top:6px}
 .shell{display:block;min-height:100dvh}
 .app-navigation{height:auto;min-height:86px;max-width:1720px;margin:auto;padding:12px 36px;display:flex;gap:30px;border:0}
 .app-navigation .brand{font-size:24px;letter-spacing:-.6px;white-space:nowrap;padding:0;gap:15px}
@@ -81,3 +88,6 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible{ou
 @media(max-width:850px){.app-navigation{flex-wrap:wrap;gap:8px 16px;padding:14px 20px}.app-navigation .brand{flex:1;font-size:20px}.app-navigation nav{order:3;width:100%;justify-content:flex-start;gap:26px}.app-navigation .primary{font-size:12px;padding:11px 14px}.content{padding:8px 16px 24px}.dashboard-hero{grid-template-columns:1fr;padding:24px;gap:26px}.hero-summary{padding:0 0 26px;border-right:0;border-bottom:1px solid #344254}.hero-cost{font-size:64px}.hero-metrics strong{font-size:23px}.dashboard-events{grid-template-columns:1fr}.preview-date{display:flex}.dashboard-events h2{font-size:22px}.hero-date{font-size:14px;margin-bottom:22px}}
 @media(max-width:480px){.app-navigation{padding:12px 16px}.app-navigation .brand{font-size:17px;gap:9px}.brand-symbol svg{width:23px}.app-navigation .primary{width:100%;order:2}.app-navigation nav{justify-content:space-between;gap:8px}.app-navigation .nav-item{gap:7px;font-size:13px;padding:12px 3px}.app-navigation .nav-item svg{width:18px}.dashboard-hero{padding:20px 16px}.hero-cost{font-size:clamp(38px,12vw,57px);letter-spacing:-1.5px}.hero-date{font-size:12px}.hero-explanation{font-size:13px;margin-bottom:24px}.hero-metrics{gap:8px}.hero-metrics>div,.hero-metrics>a{flex-direction:column;gap:6px}.hero-metrics strong{font-size:17px}.hero-metrics span{font-size:10px}.hero-metrics>a>svg:last-child{display:none}.dashboard-events .section-title{padding:20px 16px 12px}.dashboard-events .summary-list{padding-inline:16px}.payment-preview li{gap:10px;flex-wrap:wrap}.payment-preview .contract-title{font-size:14px}.payment-preview .service-logo{width:36px;height:36px}.preview-date{width:100%;padding-left:46px;font-size:11px}.dashboard-events .cancellation-list{padding-inline:16px}.hero-metrics small{font-size:9px}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
+
+@media(max-width:1100px){.app-navigation{flex-wrap:wrap}.app-navigation nav{order:3;width:100%;justify-content:flex-start;margin:0}.app-navigation>.primary{margin-left:auto}}
+@media(max-width:480px){.app-navigation nav{gap:4px;justify-content:space-between}.app-navigation .nav-item{gap:5px;font-size:12px}.app-navigation .nav-item svg{width:16px}}

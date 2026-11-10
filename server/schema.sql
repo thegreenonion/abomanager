@@ -23,6 +23,14 @@ CREATE TABLE IF NOT EXISTS payments (
 ALTER TABLE contracts ADD COLUMN IF NOT EXISTS billing_day integer CHECK(billing_day BETWEEN 1 AND 31);
 -- Protect already processed days from retroactive charges after contract edits.
 ALTER TABLE contracts ADD COLUMN IF NOT EXISTS payments_synced_through date;
+-- Preserve the original first term end when a cancellation fixes a later end.
+ALTER TABLE contracts ADD COLUMN IF NOT EXISTS cancellation_effective_date date;
+ALTER TABLE contract_terms ADD COLUMN IF NOT EXISTS initial_end_date date;
+-- Retain the calendar anchor before advancing the mutable current end.
+UPDATE contract_terms SET initial_end_date=end_date WHERE initial_end_date IS NULL;
+UPDATE contract_terms t SET end_date=c.cancellation_effective_date
+ FROM contracts c WHERE c.id=t.contract_id AND c.status IN ('cancelled','archived')
+ AND c.cancellation_effective_date IS NOT NULL AND t.end_date<>c.cancellation_effective_date;
 ALTER TABLE contract_terms ADD COLUMN IF NOT EXISTS notice_rule text NOT NULL DEFAULT 'relative' CHECK(notice_rule IN ('relative','month_day'));
 ALTER TABLE contract_terms ADD COLUMN IF NOT EXISTS notice_day integer CHECK(notice_day BETWEEN 1 AND 31);
 ALTER TABLE payments ADD COLUMN IF NOT EXISTS period_start_date date;

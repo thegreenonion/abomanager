@@ -5,17 +5,18 @@ export function cancellationInfo(terms:Terms,today:string){
  const currentEnd=currentTerm(terms,today);
  let end=currentEnd;
  const step=terms.renewal_rule==='yearly'?12:1;
+ const anchor=terms.initial_end_date??terms.end_date;
  let n=0;
  if(terms.renewal_rule!=='none'){
-  while(addMonths(terms.end_date,n*step)<currentEnd)n++;
-  while(deadline(end,terms)<today){end=addMonths(terms.end_date,++n*step);if(n>12000)throw new Error('Kündigungstermin außerhalb des unterstützten Bereichs.');}
+  while(addMonths(anchor,n*step)<currentEnd)n++;
+  while(deadline(end,terms)<today){end=addMonths(anchor,++n*step);if(n>12000)throw new Error('Kündigungstermin außerhalb des unterstützten Bereichs.');}
  }
  let previousDeadline:string|null=null;
- if(terms.renewal_rule!=='none'&&end!==terms.end_date){
+ if(terms.renewal_rule!=='none'&&end!==anchor){
   const step=terms.renewal_rule==='yearly'?12:1;
   let index=0;
-  while(addMonths(terms.end_date,(index+1)*step)<end)index++;
-  previousDeadline=deadline(addMonths(terms.end_date,index*step),terms);
+  while(addMonths(anchor,(index+1)*step)<end)index++;
+  previousDeadline=deadline(addMonths(anchor,index*step),terms);
  }
  return {current_end_date:currentEnd,cancellation_end_date:end,renewal_committed:end>currentEnd,cancellation_deadline:deadline(end,terms),previous_deadline:previousDeadline};
 }

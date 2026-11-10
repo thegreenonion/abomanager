@@ -16,7 +16,7 @@ export function paymentOverview(contracts:PaymentContract[],bookings:Booking[],t
   }
   const add=(event:PaymentEvent)=>{if(event.kind!=='paid'&&event.day<today)overdue.push(event);else if(event.day>=today){if(event.day<until)events.push(event);if(event.kind!=='paid')future.push(event);}};
   for(const [period,group] of groups){
-   for(const b of group){const day=paymentDate(b.paid_at);add({id:b.id,contract_id:c.id,name:c.name,day,period_start_date:period,amount_cents:b.amount_cents,billing_interval:c.billing_interval,kind:day<=today?'paid':'forecast'});}
+   for(const b of group){const day=paymentDate(b.paid_at);if(day>today&&!canForecast(c,day))continue;add({id:b.id,contract_id:c.id,name:c.name,day,period_start_date:period,amount_cents:b.amount_cents,billing_interval:c.billing_interval,kind:day<=today?'paid':'forecast'});}
   }
   let due=nextPayment(c.start_date,c.billing_interval,today,c.billing_day);
   let generated=0;

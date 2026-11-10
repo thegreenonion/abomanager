@@ -1,4 +1,4 @@
-import {useEffect,useState} from 'react';
+import {useEffect,useRef,useState} from 'react';
 import {Area,AreaChart,CartesianGrid,ResponsiveContainer,Tooltip,XAxis,YAxis} from 'recharts';
 import {ChartNoAxesCombined,RefreshCw} from 'lucide-react';
 import type {ContractPanelProps} from '../../types/contracts';
@@ -6,6 +6,7 @@ import {money,date,month} from '../../lib/format';
 import {tooltipStyle} from '../charts/theme';
 type Forecast={month:string;amount_cents:number};
 export function CostForecast({contracts,loading}:ContractPanelProps){
+ const loaded=useRef(false);
  const [range,setRange]=useState<'months'|'days'>('months');
  const [dailyForecast,setDailyForecast]=useState<Forecast[]>([]);
  const daily=range==='days';
@@ -18,12 +19,14 @@ export function CostForecast({contracts,loading}:ContractPanelProps){
  useEffect(()=>{
   if(loading)return;
   const controller=new AbortController();
-  setForecastLoading(true);setForecastError('');
+  setForecastLoading(!loaded.current);setForecastError('');
   async function load(){
    try{
     const response=await fetch('/api/dashboard',{signal:controller.signal});
     const data=await response.json();
     if(!response.ok)throw new Error(data.error||'Die Kostenvorschau konnte nicht geladen werden.');
+    if(controller.signal.aborted)return;
+    loaded.current=true;
     setForecast(data.forecast);
     setDailyForecast(data.daily_forecast.map((point:{day:string;amount_cents:number})=>({month:point.day,amount_cents:point.amount_cents})));
    }catch(error){if(!controller.signal.aborted)setForecastError(error instanceof Error?error.message:'Die Kostenvorschau konnte nicht geladen werden.');}
