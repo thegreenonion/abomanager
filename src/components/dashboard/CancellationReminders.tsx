@@ -7,7 +7,7 @@ export function CancellationReminders({contracts,today,loading,onOpen}:ContractP
  const visible=ordered.filter(c=>{const remaining=days(c.cancellation_deadline,today);return remaining>=0&&remaining<=30;});
  const dueCount=visible.filter(c=>c.cancellation_deadline>=today&&c.reminders.some(r=>r.remind_on<=today)).length;
  return <section className="dashboard-panel cancellation-panel" aria-label="Kündigungen und Erinnerungen">
-  <div className="section-title"><div><h2><Bell size={18}/> Kündigungserinnerungen</h2><p>In-App · {dueCount} {dueCount===1?'Vertrag mit fälliger Erinnerung':'Verträge mit fälliger Erinnerung'}</p></div></div>
+  <div className="section-title"><div><h2><Bell size={18}/> Kündigungsfristen</h2><p>Fristen in den nächsten 30 Tagen · {dueCount} Erinnerungen fällig</p></div></div>
   {loading?<p className="empty" role="status">Fristen werden geladen …</p>:<div className="cancellation-list">{visible.map(contract=>{
    const remaining=days(contract.cancellation_deadline,today);
    const next=contract.reminders.filter(reminder=>reminder.remind_on>today).sort((a,b)=>a.remind_on.localeCompare(b.remind_on))[0];

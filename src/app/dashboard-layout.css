@@ -1,0 +1,83 @@
+/* The application shell and dashboard share the same night-blue palette. */
+:root{background:#080f1b;color:#edf2fa;--surface:#101c2c;--line:#26374a;--muted:#acb9ca;--mint:#91edce}
+body{background:#080f1b}
+.shell{display:block;min-height:100dvh}
+.app-navigation{height:auto;min-height:86px;max-width:1720px;margin:auto;padding:12px 36px;display:flex;gap:30px;border:0}
+.app-navigation .brand{font-size:24px;letter-spacing:-.6px;white-space:nowrap;padding:0;gap:15px}
+.app-navigation nav{display:flex;align-items:stretch;justify-content:center;gap:32px;margin:auto}
+.app-navigation .nav-item{font-size:16px;border-radius:0;padding:17px 5px;gap:12px;border-bottom:3px solid transparent;min-height:48px}
+.app-navigation .nav-item.selected{background:transparent;color:#fff;border-color:#bda0ef}
+.app-navigation .nav-item:hover{color:#d1b8fc}
+.app-navigation .primary{font-size:14px;padding:14px 20px;min-height:48px;background:#bda0ef;color:#160f29;border-color:#c8aff6}
+.app-navigation .primary:hover{background:#d1b8fc}
+.content{padding:8px 24px 36px;max-width:1720px}
+.page-heading{margin:18px 0 26px}
+.dashboard-hero{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);padding:30px;gap:30px;background:#101b2a;border:1px solid var(--line);border-radius:18px;margin-bottom:24px}
+.hero-summary{min-width:0;display:flex;flex-direction:column;padding:0 28px 0 0;border-right:1px solid #344254}
+.hero-date{display:flex;align-items:center;gap:12px;margin:0 0 28px;color:#c4cedb;font-size:16px}
+.hero-cost{font-size:clamp(44px,5.2vw,88px);line-height:1.15;font-weight:700;letter-spacing:-3px;color:var(--mint);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.hero-cost>span{font-size:.55em;font-weight:500;letter-spacing:-1px;white-space:nowrap}
+.hero-explanation{color:var(--muted);font-size:16px;margin:12px 0 32px}
+.hero-metrics{display:grid;grid-template-columns:.8fr 1.2fr 1fr;margin-top:auto;gap:16px}
+.hero-metrics>div,.hero-metrics>a{display:flex;gap:12px;align-items:flex-start;min-width:0}
+.hero-metrics> :not(:first-child){border-left:1px solid #405065;padding-left:18px}
+.hero-metrics svg{flex-shrink:0;margin-top:4px}
+.hero-metrics strong{display:block;font-size:23px;font-weight:650;overflow-wrap:anywhere}
+.hero-metrics span{display:block;color:#bdc8d7;font-size:12px;line-height:1.5;margin-top:4px}
+.hero-metrics small{color:var(--muted)}
+.dashboard-hero .forecast-panel{border:0;background:transparent;border-radius:0}
+.dashboard-hero .section-title{padding:0 0 12px}
+.dashboard-hero h2{font-size:25px;letter-spacing:-.5px}
+.dashboard-hero h2 svg{display:none}
+.dashboard-hero .section-title p{font-size:13px;color:var(--muted);margin:0}
+.dashboard-hero .forecast-tabs{margin:0 0 8px;background:#0b1421;border-color:#344254}
+.forecast-tabs button[aria-selected=true]{background:#263047;border-color:#63527f}
+.dashboard-hero .forecast-chart{height:230px;padding:0}
+.dashboard-hero .forecast-panel [role=tabpanel]{padding-bottom:0}
+.dashboard-events{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:24px;margin-bottom:24px;align-items:stretch}
+.dashboard-panel,.contracts-panel{background:#101b2a;border-color:var(--line);border-radius:16px}
+.dashboard-events .section-title{padding:24px 26px 16px}
+.dashboard-events h2{font-size:24px}
+.dashboard-events .section-title p{font-size:13px;color:var(--muted)}
+.dashboard-events .section-title h2 svg{display:none}
+.dashboard-events .summary-list{padding-inline:26px}
+.summary-list li{border-color:#304053}
+.payment-preview li{gap:16px;min-height:80px}
+.payment-preview .service-logo{height:44px;width:44px;background:#263c55;border-color:#3c5570;color:#c7dcf4}
+.payment-preview-name{flex:1;min-width:0}
+.payment-preview .contract-title{font-size:16px;text-decoration:none;font-weight:600}
+.payment-preview small{font-size:12px;color:var(--muted)}
+.payment-preview strong{font-size:16px}
+.preview-date{display:flex;align-items:center;gap:9px;font-size:12px;color:#c3cedc;white-space:nowrap}
+.dashboard-events .cancellation-list{display:block;max-height:480px;padding:0 26px 20px;overflow-y:auto;scrollbar-color:#43556f #101b2a}
+.dashboard-events .cancellation-card{background:transparent;border:0;border-top:1px solid #304053;border-radius:0;padding:16px 0;margin:0}
+.dashboard-events .cancellation-heading .contract-title{font-size:16px;text-decoration:none}
+.dashboard-events .cancellation-card dl{display:grid;grid-template-columns:1fr 1fr;gap:15px;margin:4px 0}
+.dashboard-events .cancellation-card dt{font-size:11px;color:var(--muted)}
+.dashboard-events .cancellation-card dd{font-size:14px;color:#d5e1f0}
+.dashboard-events .cancellation-card dl>div:first-child dd{color:var(--mint)}
+.dashboard-events .critical dl>div:first-child dd{color:#ffc1a6}
+.dashboard-events .next-reminder,.dashboard-events .missed-notice{font-size:11px}
+#dashboard .dashboard-grid{display:block}
+#dashboard .contracts-panel{width:100%}
+.contracts-panel h2{font-size:20px}
+.search{background:#0c1624;border-color:#405268;padding:12px}
+.search input{font-size:13px}
+.search:focus-within{outline:2px solid #bda0ef;outline-offset:2px}
+.filter{background:#142132;border-color:#405268}
+.filter select{font-size:12px;width:155px;min-height:44px;color:#d4ddeb}
+thead{background:#142235;border-color:var(--line)}
+th{font-size:10px;color:#aab9cb;padding-block:15px}
+td{font-size:13px;border-color:var(--line);padding-block:18px}
+.contract-title{font-size:13px;color:#edf2fa}
+.payment-date,small,.panel-note{color:var(--muted)}
+.table-footer{border-color:var(--line);color:var(--muted)}
+.category{background:#1b2a3d;border-color:#35455c;color:#c0cbdc}
+.active-badge{color:#a5edd1;background:#164b41;border-color:#23594c}
+.service-logo{background:#23334b;border-color:#3c4e67}
+button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid #cbb2ff;outline-offset:4px}
+@media(min-width:1650px){.dashboard-hero{padding:40px}.hero-date{margin-bottom:36px}.dashboard-hero .forecast-chart{height:260px}}
+@media(max-width:1150px){.app-navigation{padding-inline:24px;gap:20px}.app-navigation .brand{font-size:19px}.app-navigation nav{gap:16px}.app-navigation .nav-item{font-size:14px}.hero-metrics{gap:10px}.hero-metrics> :not(:first-child){padding-left:10px}.hero-metrics strong{font-size:18px}.hero-metrics svg{width:20px}.dashboard-events{grid-template-columns:1fr 1fr}.preview-date{display:none}}
+@media(max-width:850px){.app-navigation{flex-wrap:wrap;gap:8px 16px;padding:14px 20px}.app-navigation .brand{flex:1;font-size:20px}.app-navigation nav{order:3;width:100%;justify-content:flex-start;gap:26px}.app-navigation .primary{font-size:12px;padding:11px 14px}.content{padding:8px 16px 24px}.dashboard-hero{grid-template-columns:1fr;padding:24px;gap:26px}.hero-summary{padding:0 0 26px;border-right:0;border-bottom:1px solid #344254}.hero-cost{font-size:64px}.hero-metrics strong{font-size:23px}.dashboard-events{grid-template-columns:1fr}.preview-date{display:flex}.dashboard-events h2{font-size:22px}.hero-date{font-size:14px;margin-bottom:22px}}
+@media(max-width:480px){.app-navigation{padding:12px 16px}.app-navigation .brand{font-size:17px;gap:9px}.brand-symbol svg{width:23px}.app-navigation .primary{width:100%;order:2}.app-navigation nav{justify-content:space-between;gap:8px}.app-navigation .nav-item{gap:7px;font-size:13px;padding:12px 3px}.app-navigation .nav-item svg{width:18px}.dashboard-hero{padding:20px 16px}.hero-cost{font-size:clamp(38px,12vw,57px);letter-spacing:-1.5px}.hero-date{font-size:12px}.hero-explanation{font-size:13px;margin-bottom:24px}.hero-metrics{gap:8px}.hero-metrics>div,.hero-metrics>a{flex-direction:column;gap:6px}.hero-metrics strong{font-size:17px}.hero-metrics span{font-size:10px}.hero-metrics>a>svg:last-child{display:none}.dashboard-events .section-title{padding:20px 16px 12px}.dashboard-events .summary-list{padding-inline:16px}.payment-preview li{gap:10px;flex-wrap:wrap}.payment-preview .contract-title{font-size:14px}.payment-preview .service-logo{width:36px;height:36px}.preview-date{width:100%;padding-left:46px;font-size:11px}.dashboard-events .cancellation-list{padding-inline:16px}.hero-metrics small{font-size:9px}}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}

@@ -33,7 +33,7 @@ export function CostForecast({contracts,loading}:ContractPanelProps){
  },[contracts,loading,attempt]);
  return (
   <article className="dashboard-panel forecast-panel">
-   <div className="section-title"><div><h2><ChartNoAxesCombined size={18}/> Kostenentwicklung</h2><p>Fällige Beiträge ab heute · {daily?'nächste 21 Tage':'nächste 12 Monate'}</p></div></div>
+   <div className="section-title"><div><h2><ChartNoAxesCombined size={18}/> Kostenprognose</h2><p>Fällige Beiträge ab heute · {daily?'nächste 21 Tage':'nächste 12 Monate'}</p></div></div>
    <div className="forecast-tabs" role="tablist" aria-label="Zeitraum der Kostenentwicklung" onKeyDown={event=>{if(!['ArrowLeft','ArrowRight','Home','End'].includes(event.key))return;event.preventDefault();const next=event.key==='Home'?'days':event.key==='End'?'months':range==='months'?'days':'months';setRange(next);document.getElementById('forecast-tab-'+next)?.focus();}}>
     <button id="forecast-tab-days" role="tab" aria-selected={daily} aria-controls="forecast-panel" tabIndex={daily?0:-1} onClick={()=>setRange('days')}>21 Tage</button>
     <button id="forecast-tab-months" role="tab" aria-selected={!daily} aria-controls="forecast-panel" tabIndex={daily?-1:0} onClick={()=>setRange('months')}>12 Monate</button>
@@ -42,12 +42,12 @@ export function CostForecast({contracts,loading}:ContractPanelProps){
    {forecastLoading||loading?<p className="empty" role="status">Kostenvorschau wird berechnet …</p>:forecastError?<div className="insight-error" role="alert"><p>{forecastError}</p><button onClick={()=>setAttempt(value=>value+1)}><RefreshCw size={15}/>Erneut versuchen</button></div>:!points.some(point=>point.amount_cents>0)?<p className="empty">{daily?'In den nächsten 21 Tagen sind keine Beiträge fällig.':'In den nächsten 12 Monaten sind keine Beiträge fällig.'}</p>:<>
     <div className="forecast-chart" aria-label={daily?'Fällige Beiträge pro Tag, heute und die folgenden 20 Tage':'Fällige Beiträge pro Monat'}>
      <ResponsiveContainer width="100%" height="100%"><AreaChart data={points} margin={{top:15,right:14,left:0,bottom:0}} accessibilityLayer>
-      <defs><linearGradient id="cost-forecast-fill" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#b6a0ee" stopOpacity={0.28}/><stop offset="100%" stopColor="#b6a0ee" stopOpacity={0.01}/></linearGradient></defs>
-      <CartesianGrid stroke="#2b2c32" vertical={false} strokeDasharray="3 5"/>
-      <XAxis dataKey="month" tickFormatter={formatTick} stroke="#3b3b44" tick={{fill:'#a19eac',fontSize:10}} tickLine={false} minTickGap={25} dy={8}/>
-      <YAxis tickFormatter={value=>new Intl.NumberFormat('de-DE',{style:'currency',currency:'EUR',maximumFractionDigits:0}).format(Number(value)/100)} tick={{fill:'#a19eac',fontSize:10}} axisLine={false} tickLine={false} width={62}/>
+      <defs><linearGradient id="cost-forecast-fill" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#91edce" stopOpacity={0.28}/><stop offset="100%" stopColor="#91edce" stopOpacity={0.01}/></linearGradient></defs>
+      <CartesianGrid stroke="#2c3e50" vertical={false} strokeDasharray="3 5"/>
+      <XAxis dataKey="month" tickFormatter={formatTick} stroke="#3b3b44" tick={{fill:'#b1c0d2',fontSize:10}} tickLine={false} minTickGap={25} dy={8}/>
+      <YAxis tickFormatter={value=>new Intl.NumberFormat('de-DE',{style:'currency',currency:'EUR',maximumFractionDigits:0}).format(Number(value)/100)} tick={{fill:'#b1c0d2',fontSize:10}} axisLine={false} tickLine={false} width={62}/>
       <Tooltip contentStyle={tooltipStyle} itemStyle={{color:'#eeeaf5'}} labelFormatter={value=>daily?date(String(value)):month(String(value))} formatter={value=>[money(Number(value)),'Fällige Beiträge']}/>
-      <Area type="linear" dataKey="amount_cents" stroke="#b6a0ee" strokeWidth={2} fill="url(#cost-forecast-fill)" isAnimationActive={false} dot={{r:3,fill:'#b6a0ee',stroke:'#18191c',strokeWidth:2}}/>
+      <Area type="linear" dataKey="amount_cents" stroke="#91edce" strokeWidth={2} fill="url(#cost-forecast-fill)" isAnimationActive={false} dot={{r:3,fill:'#91edce',stroke:'#102031',strokeWidth:2}}/>
      </AreaChart></ResponsiveContainer>
     </div>
    </>}
