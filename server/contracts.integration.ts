@@ -6,6 +6,7 @@ import {once} from 'node:events';
 import {readFile} from 'node:fs/promises';
 import {createServer} from 'node:net';
 import pg from 'pg';
+import {databaseUrl} from './db-config.ts';
 import type {PoolClient} from 'pg';
 import {todayBerlin,addDays,addMonths} from './dates.ts';
 import {syncContractEnds} from './contract-lifecycle.ts';
@@ -15,12 +16,12 @@ import {syncDuePayments} from './payment-sync.ts';
 
 test('Vertragsbearbeitung: Persistenz, Validierung und unbekannte IDs',async()=>{
  const database=`abomanager_test_${Date.now()}`;
- const admin=new pg.Client({connectionString:process.env.DATABASE_URL});
+ const admin=new pg.Client({connectionString:databaseUrl()});
  await admin.connect();
  let api:ReturnType<typeof spawn>|undefined;
  try{
   await admin.query(`CREATE DATABASE ${database}`);
-  const url=new URL(process.env.DATABASE_URL!);url.pathname='/'+database;
+  const url=new URL(databaseUrl());url.pathname='/'+database;
   const client=new pg.Client({connectionString:url.toString()});
   await client.connect();
   try{
