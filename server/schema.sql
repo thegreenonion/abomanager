@@ -98,3 +98,21 @@ DO $$ BEGIN
 END $$;
 DROP INDEX IF EXISTS payments_reference_idx;
 ALTER TABLE payments DROP COLUMN IF EXISTS external_reference;
+
+-- Existing contracts remain assigned to a disabled account until its password is set locally.
+CREATE TABLE IF NOT EXISTS users (
+ id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+ username text NOT NULL UNIQUE CHECK (length(username) BETWEEN 1 AND 100 AND username=btrim(username)),
+ password_hash text NOT NULL
+);
+INSERT INTO users(id,username,password_hash) VALUES('00000000-0000-4000-8000-000000000001','bestand','disabled') ON CONFLICT(id) DO NOTHING;
+ALTER TABLE contracts ADD COLUMN IF NOT EXISTS user_id uuid REFERENCES users(id);
+UPDATE contracts SET user_id='00000000-0000-4000-8000-000000000001' WHERE user_id IS NULL;
+ALTER TABLE contracts ALTER COLUMN user_id SET NOT NULL;
+CREATE INDEX IF NOT EXISTS contracts_user_idx ON contracts(user_id);
+CREATE TABLE IF NOT EXISTS sessions (
+ token_hash text PRIMARY KEY,
+ user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+ expires_at timestamptz NOT NULL
+);
+CREATE INDEX IF NOT EXISTS sessions_expiry_idx ON sessions(expires_at);

@@ -1,10 +1,11 @@
+import {ChartTooltip} from '../components/charts/ChartTooltip';
 import {useEffect,useState} from 'react';
 import {ArrowLeft,Pencil,Wallet,ChartPie,Receipt,CalendarDays,RefreshCw} from 'lucide-react';
 import {Line,LineChart,CartesianGrid,ResponsiveContainer,Tooltip,XAxis,YAxis} from 'recharts';
 import type {Contract} from '../types/contracts';
 import type {ContractDetail} from '../types/contract-detail';
 import {money,date,month,days} from '../lib/format';
-import {tooltipStyle} from '../components/charts/theme';
+
 
 export default function ContractDetailPage({id,version,onEdit,onCancelled,backToArchive=false}:{id:string;version:number;onEdit:(contract:Contract)=>void;onCancelled?:()=>void;backToArchive?:boolean}){
  const [cancelling,setCancelling]=useState(false),[cancelError,setCancelError]=useState('');
@@ -46,7 +47,7 @@ export default function ContractDetailPage({id,version,onEdit,onCancelled,backTo
     <div><dt>Nächste offene Zahlung</dt><dd>{c.next_payment?date(c.next_payment):'Keine weitere'}{c.next_payment&&<small>{money(c.next_payment_amount_cents??c.price_cents)}</small>}</dd></div><div><dt>Abbuchungstag</dt><dd>{c.billing_day?c.billing_day+'. des Abrechnungsmonats':'Wie Vertragsbeginn'}<small>Erste Zahlung immer bei Vertragsbeginn</small></dd></div><div><dt>Erinnerungen vor Kündigungsfrist</dt><dd>{c.reminder_days.length?c.reminder_days.join(', ')+' Tage vorher':'Deaktiviert'}</dd></div>
    </dl></section>
    <section className="dashboard-panel"><div className="section-title"><div><h2>Zahlungsverlauf</h2><p>Letzte 12 Monate · nach gespeichertem Zahlungsdatum</p></div></div>
-    {!data.history.some(point=>point.amount_cents>0)?<div className="empty"><Receipt size={25}/><p>Keine bezahlten Buchungen in den letzten 12 Monaten vorhanden.</p></div>:<div className="detail-payment-chart"><ResponsiveContainer width="100%" height="100%"><LineChart data={data.history} margin={{top:12,right:15,left:0,bottom:10}} accessibilityLayer><CartesianGrid stroke="#2b2c32" vertical={false}/><XAxis dataKey="month" tickFormatter={month} tick={{fill:'#a19eac',fontSize:10}} tickLine={false} minTickGap={20}/><YAxis width={65} tickFormatter={value=>new Intl.NumberFormat('de-DE',{style:'currency',currency:'EUR',maximumFractionDigits:0}).format(Number(value)/100)} tick={{fill:'#a19eac',fontSize:10}} axisLine={false} tickLine={false}/><Tooltip contentStyle={tooltipStyle} itemStyle={{color:'#eeeaf5'}} labelFormatter={value=>month(String(value))} formatter={value=>[money(Number(value)),'Bezahlt']}/><Line type="linear" dataKey="amount_cents" stroke="#b6a0ee" strokeWidth={2} dot={{r:3,fill:"#b6a0ee",stroke:"#18191c",strokeWidth:2}} activeDot={{r:5}} isAnimationActive={false}/></LineChart></ResponsiveContainer></div>}
+    {!data.history.some(point=>point.amount_cents>0)?<div className="empty"><Receipt size={25}/><p>Keine bezahlten Buchungen in den letzten 12 Monaten vorhanden.</p></div>:<div className="detail-payment-chart"><ResponsiveContainer width="100%" height="100%"><LineChart data={data.history} margin={{top:12,right:15,left:0,bottom:10}} accessibilityLayer><CartesianGrid stroke="#2b2c32" vertical={false}/><XAxis dataKey="month" tickFormatter={month} tick={{fill:'#a19eac',fontSize:10}} tickLine={false} minTickGap={20}/><YAxis width={65} tickFormatter={value=>new Intl.NumberFormat('de-DE',{style:'currency',currency:'EUR',maximumFractionDigits:0}).format(Number(value)/100)} tick={{fill:'#a19eac',fontSize:10}} axisLine={false} tickLine={false}/><Tooltip cursor={{stroke:'#bda0ef',strokeOpacity:0.3,strokeDasharray:'4 4'}} isAnimationActive={false} content={tooltip=><ChartTooltip {...tooltip} formatLabel={month} labels={{amount_cents:'Bezahlt'}}/>}/><Line type="linear" dataKey="amount_cents" stroke="#b6a0ee" strokeWidth={2} dot={{r:3,fill:"#b6a0ee",stroke:"#18191c",strokeWidth:2}} activeDot={{r:5}} isAnimationActive={false}/></LineChart></ResponsiveContainer></div>}
     <p className="panel-note">Fällige Beiträge werden automatisch als Zahlungen gespeichert. Angezeigt wird das gespeicherte Zahlungsdatum; es erfolgt kein Bankabgleich.</p>
    </section>
    <section className="dashboard-panel"><div className="section-title"><h2>Weitere Kennzahlen</h2></div><dl className="detail-values">

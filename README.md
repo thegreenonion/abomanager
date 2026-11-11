@@ -185,3 +185,32 @@ Datenbankpruefungen entsprechen der Formularvalidierung: positive Vertragspreise
 `payments_period_idx(contract_id,period_start_date)` und `reminders_schedule_idx(contract_id,deadline_date,offset_days)` decken Vertragszuordnungen ab; die separaten Indizes auf contract_id sind entfernt. `payments_history_idx(contract_id,paid_at DESC,id)` unterstuetzt die Detailabfrage samt Sortierung.
 
 Der Zahlungsabgleich prueft zunaechst ohne Zeilensperren, ob laufende oder nachzuholende Vertraege unverarbeitete Tage haben. Nur betroffene Vertraege und die Buchungen ihrer unverarbeiteten Zeitraeume werden geladen. Bereits verarbeitete Tage werden direkt uebersprungen. Nach der Transaktionssperre wird erneut geprueft, damit parallele Abgleiche keine doppelten Zahlungen erzeugen. Geplante Vertraege werden erst ab Vertragsbeginn verarbeitet.
+
+
+## Benutzer und Anmeldung
+
+Die Anwendung ist nur angemeldet nutzbar. Die Anmeldekarte bietet Anmeldung und Registrierung. Jeder Account sieht ausschließlich eigene Verträge, Zahlungen und Statistiken. Registrierung benötigt einen eindeutigen Benutzernamen (1 bis 100 Zeichen) und ein Passwort (8 bis 1024 Zeichen). Danach wird sofort eine Sitzung erstellt und das eigene, zunächst leere Dashboard geöffnet. Passwörter werden mit scrypt gehasht. Bestehende Accounts bleiben unverändert.
+
+Nach dem Update einmal `npm run db:setup` ausf?hren und den Server neu starten. Die Migration erh?lt vorhandene Daten und ordnet alle bisherigen Vertr?ge dem gesperrten Benutzer **bestand** zu. Dieser Account wird erst durch das lokale Setzen eines Passworts nutzbar. Es gibt kein Standardpasswort.
+
+Benutzer lokal anlegen oder Passwort ?ndern: `npm run user:set -- BENUTZERNAME`. Das Passwort (12 bis 1024 Zeichen) wird ?ber die Standardeingabe gelesen, nicht als Kommandozeilenargument. F?r die bisherigen Daten den Benutzernamen `bestand` verwenden. Weitere Benutzernamen erzeugen unabh?ngige, leere Accounts. Eine Passwort?nderung beendet alle Sitzungen dieses Accounts.
+
+PowerShell, ohne Passwort im Befehlsverlauf:
+
+```powershell
+$credential = Get-Credential -UserName bestand -Message 'Passwort f?r den Account setzen'
+$credential.GetNetworkCredential().Password | npm.cmd run user:set -- bestand
+Remove-Variable credential
+```
+
+Linux / Raspberry Pi (Bash):
+
+```bash
+read -rsp 'Passwort: ' account_password; echo
+printf '%s' "$account_password" | npm run user:set -- bestand
+unset account_password
+```
+
+Passw?rter werden gesalzen mit scrypt gehasht (`users.password_hash`), niemals im Klartext gespeichert. `contracts.user_id` ist ein verpflichtender Fremdschl?ssel auf `users.id`. Die abgeleiteten Daten bleiben ?ber den Vertrag zugeordnet. Sitzungen liegen in PostgreSQL, sind sieben Tage g?ltig und ?berstehen einen Serverneustart. Im Browser liegt nur ein zuf?lliges HttpOnly-/SameSite-Cookie; in der Datenbank wird dessen SHA-256-Hash gespeichert. Abmelden l?scht die Sitzung serverseitig. Die automatische Zahlungsbuchung l?uft weiterhin f?r alle Accounts.
+
+F?r HTTPS `SESSION_COOKIE_SECURE=true` setzen. Im lokalen HTTP-Heimnetz bleibt der Wert `false`. Ein Reverse Proxy muss den urspr?nglichen Host weiterreichen (`proxy_set_header Host $http_host;`), inklusive Port, damit der Schutz gegen fremde Anfrage-Urspr?nge funktioniert. Bestehende Nginx-Konfigurationen mit `$host` entsprechend auf `$http_host` ?ndern, wenn die Anwendung ?ber einen eigenen Port erreichbar ist.

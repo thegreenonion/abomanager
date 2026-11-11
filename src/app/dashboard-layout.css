@@ -91,3 +91,11 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible{ou
 
 @media(max-width:1100px){.app-navigation{flex-wrap:wrap}.app-navigation nav{order:3;width:100%;justify-content:flex-start;margin:0}.app-navigation>.primary{margin-left:auto}}
 @media(max-width:480px){.app-navigation nav{gap:4px;justify-content:space-between}.app-navigation .nav-item{gap:5px;font-size:12px}.app-navigation .nav-item svg{width:16px}}
+
+.account-button {display:flex;align-items:center;gap:.5rem;min-height:44px;padding:.6rem .8rem;border:1px solid #34435a;border-radius:12px;background:#142033;color:#e4e9f4;cursor:pointer;}
+.account-button:hover {background:#223049;}
+.account-button:focus-visible {outline:2px solid #bea1ed;outline-offset:3px;}
+.account-empty {padding:2rem;margin:2rem auto;max-width:640px;}
+@media(max-width:600px){.account-button span{display:none;}}
+
+.app-navigation > .account-button {margin-left:auto;flex-shrink:0;}
