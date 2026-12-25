@@ -1,0 +1,8 @@
+.chart-tooltip{max-width:min(340px,calc(100vw - 40px));padding:14px 16px;background:#101c2cf5;border:1px solid #42516a;border-radius:12px;box-shadow:0 10px 30px #0005;color:#edf2fa;font-size:12px;line-height:1.5;}
+.chart-tooltip-title{margin:0 0 10px;padding-bottom:9px;border-bottom:1px solid #ffffff15;font-size:12px;font-weight:600;color:#e4d8fa;}
+.chart-tooltip-row{display:flex;align-items:center;justify-content:space-between;gap:18px;}
+.chart-tooltip-row+.chart-tooltip-row{margin-top:10px;}
+.chart-tooltip-label{display:flex;align-items:center;gap:8px;color:#b9c6d9;min-width:0;}
+.chart-tooltip-label i{display:block;width:8px;height:8px;flex-shrink:0;border-radius:3px;}
+.chart-tooltip-row strong{color:#f3f6fc;font-size:13px;font-weight:650;white-space:nowrap;font-variant-numeric:tabular-nums;}
+.recharts-tooltip-wrapper{outline:none;}

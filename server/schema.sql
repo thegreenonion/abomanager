@@ -23,6 +23,14 @@ CREATE TABLE IF NOT EXISTS payments (
 ALTER TABLE contracts ADD COLUMN IF NOT EXISTS billing_day integer CHECK(billing_day BETWEEN 1 AND 31);
 -- Protect already processed days from retroactive charges after contract edits.
 ALTER TABLE contracts ADD COLUMN IF NOT EXISTS payments_synced_through date;
+-- Preserve the original first term end when a cancellation fixes a later end.
+ALTER TABLE contracts ADD COLUMN IF NOT EXISTS cancellation_effective_date date;
+ALTER TABLE contract_terms ADD COLUMN IF NOT EXISTS initial_end_date date;
+-- Retain the calendar anchor before advancing the mutable current end.
+UPDATE contract_terms SET initial_end_date=end_date WHERE initial_end_date IS NULL;
+UPDATE contract_terms t SET end_date=c.cancellation_effective_date
+ FROM contracts c WHERE c.id=t.contract_id AND c.status IN ('cancelled','archived')
+ AND c.cancellation_effective_date IS NOT NULL AND t.end_date<>c.cancellation_effective_date;
 ALTER TABLE contract_terms ADD COLUMN IF NOT EXISTS notice_rule text NOT NULL DEFAULT 'relative' CHECK(notice_rule IN ('relative','month_day'));
 ALTER TABLE contract_terms ADD COLUMN IF NOT EXISTS notice_day integer CHECK(notice_day BETWEEN 1 AND 31);
 ALTER TABLE payments ADD COLUMN IF NOT EXISTS period_start_date date;
@@ -90,3 +98,21 @@ DO $$ BEGIN
 END $$;
 DROP INDEX IF EXISTS payments_reference_idx;
 ALTER TABLE payments DROP COLUMN IF EXISTS external_reference;
+
+-- Existing contracts remain assigned to a disabled account until its password is set locally.
+CREATE TABLE IF NOT EXISTS users (
+ id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+ username text NOT NULL UNIQUE CHECK (length(username) BETWEEN 1 AND 100 AND username=btrim(username)),
+ password_hash text NOT NULL
+);
+INSERT INTO users(id,username,password_hash) VALUES('00000000-0000-4000-8000-000000000001','bestand','disabled') ON CONFLICT(id) DO NOTHING;
+ALTER TABLE contracts ADD COLUMN IF NOT EXISTS user_id uuid REFERENCES users(id);
+UPDATE contracts SET user_id='00000000-0000-4000-8000-000000000001' WHERE user_id IS NULL;
+ALTER TABLE contracts ALTER COLUMN user_id SET NOT NULL;
+CREATE INDEX IF NOT EXISTS contracts_user_idx ON contracts(user_id);
+CREATE TABLE IF NOT EXISTS sessions (
+ token_hash text PRIMARY KEY,
+ user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+ expires_at timestamptz NOT NULL
+);
+CREATE INDEX IF NOT EXISTS sessions_expiry_idx ON sessions(expires_at);

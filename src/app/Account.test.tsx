@@ -1,0 +1,54 @@
+import {afterEach,expect,it,vi} from 'vitest';
+import {fireEvent,render,screen} from '@testing-library/react';
+import {AccountGate} from './Account';
+afterEach(()=>vi.unstubAllGlobals());
+it('registriert einen Benutzer und öffnet direkt das Dashboard',async()=>{
+ const fetcher=vi.fn(async(url:string)=>({ok:true,json:async()=>url.endsWith('/register')?{user:{id:'new-user',username:'Neu'}}:{user:null}}));
+ vi.stubGlobal('fetch',fetcher);location.hash='archive';
+ render(<AccountGate>{user=><p>Dashboard für {user.username}</p>}</AccountGate>);
+ await screen.findByRole('heading',{name:'Bitte anmelden'});
+ fireEvent.click(screen.getByRole('button',{name:'Registrieren'}));
+ expect(screen.getByRole('dialog',{name:'Registrieren'})).toBeTruthy();
+ expect(screen.getByText('Mindestens 8 Zeichen.')).toBeTruthy();
+ expect(screen.getByLabelText('Passwort').getAttribute('autocomplete')).toBe('new-password');
+ fireEvent.change(screen.getByLabelText('Benutzername'),{target:{value:'Neu'}});
+ fireEvent.change(screen.getByLabelText('Passwort'),{target:{value:'new-password-123'}});
+ fireEvent.submit(screen.getByLabelText('Passwort').closest('form')!);
+ expect(await screen.findByText('Dashboard für Neu')).toBeTruthy();
+ expect(location.hash).toBe('#dashboard');
+ expect(fetcher).toHaveBeenCalledWith('/api/auth/register',expect.objectContaining({method:'POST',body:JSON.stringify({username:'Neu',password:'new-password-123'})}));
+});
+it('behält das Registrierungsformular bei vergebenem Benutzernamen offen',async()=>{
+ vi.stubGlobal('fetch',vi.fn(async(url:string)=>({ok:!url.endsWith('/register'),json:async()=>url.endsWith('/register')?{error:'Dieser Benutzername ist bereits vergeben.'}:{user:null}})));
+ render(<AccountGate>{()=> <p>Privat</p>}</AccountGate>);
+ await screen.findByRole('heading',{name:'Bitte anmelden'});
+ fireEvent.click(screen.getByRole('button',{name:'Registrieren'}));
+ fireEvent.change(screen.getByLabelText('Benutzername'),{target:{value:'emil'}});
+ fireEvent.submit(screen.getByLabelText('Passwort').closest('form')!);
+ expect((await screen.findByRole('alert')).textContent).toContain('bereits vergeben');
+ expect((screen.getByLabelText('Benutzername') as HTMLInputElement).value).toBe('emil');
+ expect(screen.queryByText('Privat')).toBeNull();
+});
+it('schützt Inhalte und zeigt sie erst nach Anmeldung; Abmeldung entfernt sie',async()=>{
+ vi.stubGlobal('fetch',vi.fn(async(url:string)=>({ok:true,json:async()=>url.endsWith('/login')?{user:{id:'one',username:'Anna'}}:url.endsWith('/logout')?{ok:true}:{user:null}})));
+ render(<AccountGate>{(_user,button)=><div>{button}<p>Private Vertragsdaten</p></div>}</AccountGate>);
+ expect(await screen.findByRole('heading',{name:'Bitte anmelden'})).toBeTruthy();
+ expect(screen.queryByText('Private Vertragsdaten')).toBeNull();
+ fireEvent.click(screen.getAllByRole('button',{name:'Anmelden'})[0]);
+ fireEvent.change(screen.getByLabelText('Benutzername'),{target:{value:'Anna'}});
+ fireEvent.change(screen.getByLabelText('Passwort'),{target:{value:'password-example'}});
+ fireEvent.submit(screen.getByLabelText('Passwort').closest('form')!);
+ expect(await screen.findByText('Private Vertragsdaten')).toBeTruthy();
+ fireEvent.click(screen.getByRole('button',{name:'Account: Anna'}));
+ fireEvent.click(screen.getByRole('menuitem',{name:'Abmelden'}));
+ expect(await screen.findByRole('heading',{name:'Bitte anmelden'})).toBeTruthy();
+ expect(screen.queryByText('Private Vertragsdaten')).toBeNull();
+});
+it('zeigt falsche Zugangsdaten und gibt keine Inhalte frei',async()=>{
+ vi.stubGlobal('fetch',vi.fn(async(url:string)=>({ok:!url.endsWith('/login'),json:async()=>url.endsWith('/login')?{error:'Benutzername oder Passwort ist falsch.'}:{user:null}})));
+ render(<AccountGate>{()=> <p>Privat</p>}</AccountGate>);
+ await screen.findByRole('heading',{name:'Bitte anmelden'});
+ fireEvent.click(screen.getAllByRole('button',{name:'Anmelden'})[0]);
+ fireEvent.submit(screen.getByLabelText('Passwort').closest('form')!);
+ expect(await screen.findByRole('alert')).toBeTruthy();expect(screen.queryByText('Privat')).toBeNull();
+});

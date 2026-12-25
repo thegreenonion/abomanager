@@ -4,7 +4,7 @@ export function addDays(value:string, days:number):string {
  const date=new Date(value+'T00:00:00Z'); date.setUTCDate(date.getUTCDate()+days); return date.toISOString().slice(0,10);
 }
 export function todayBerlin():string {return new Intl.DateTimeFormat('en-CA',{timeZone:'Europe/Berlin',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());}
-export type Terms={start_date:string;end_date:string;notice_period:number;notice_unit:'days'|'weeks'|'months';renewal_rule:'none'|'monthly'|'yearly';notice_rule?:'relative'|'month_day';notice_day?:number|null};
+export type Terms={start_date:string;end_date:string;initial_end_date?:string|null;notice_period:number;notice_unit:'days'|'weeks'|'months';renewal_rule:'none'|'monthly'|'yearly';notice_rule?:'relative'|'month_day';notice_day?:number|null};
 export const intervalMonths=(interval:string)=>interval==='yearly'?12:interval==='quarterly'?3:1;
 export function dayInMonth(month:string,day:number):string {const first=month.slice(0,7)+'-01';return addDays(first,Math.min(day,Number(addDays(addMonths(first,1),-1).slice(8)))-1);}
 export function deadline(end:string,terms:Terms):string {
@@ -14,9 +14,10 @@ export function deadline(end:string,terms:Terms):string {
 export function currentTerm(terms:Terms,today:string):string {
  if(terms.renewal_rule==='none') return terms.end_date;
  const step=terms.renewal_rule==='yearly'?12:1;
+ const anchor=terms.initial_end_date??terms.end_date;
  let n=0, end=terms.end_date;
  // End dates are exclusive; cancellation commitments are calculated separately.
- while(end<=today){n++;end=addMonths(terms.end_date,n*step);if(n>12000)throw new Error('Vertragslaufzeit außerhalb des unterstützten Bereichs.');}
+ while(end<=today){n++;end=addMonths(anchor,n*step);if(n>12000)throw new Error('Vertragslaufzeit außerhalb des unterstützten Bereichs.');}
  return end;
 }
 export function paymentAt(start:string,interval:string,index:number,billingDay?:number|null):string {

@@ -1,0 +1,58 @@
+/* One motion language. Animate user-driven changes, never data polling. */
+:root{
+ --motion-fast:140ms;
+ --motion-normal:220ms;
+ --motion-enter:280ms;
+ --motion-ease:cubic-bezier(.2,.8,.2,1);
+}
+
+button,a,input,select,summary{
+ transition:background-color var(--motion-fast) ease,border-color var(--motion-fast) ease,color var(--motion-fast) ease,box-shadow var(--motion-fast) ease,opacity var(--motion-fast) ease,translate var(--motion-fast) var(--motion-ease),scale var(--motion-fast) var(--motion-ease);
+}
+button:active{transform:none;}
+button:not(:disabled):not([aria-disabled=true]):active{scale:.98;translate:0 0;}
+button:disabled,button[aria-disabled=true]{scale:1;translate:none;}
+button:focus-visible,a:focus-visible,summary:focus-visible{outline:2px solid #c5aff5;outline-offset:4px;}
+input:focus-visible,select:focus-visible{box-shadow:0 0 0 4px #bca0ee12;}
+.search,.filter{transition:border-color var(--motion-fast) ease,box-shadow var(--motion-fast) ease;}
+.search:focus-within,.filter:focus-within{border-color:#bca0ee;box-shadow:0 0 0 3px #bca0ee12;}
+
+/* Use an opacity reveal for routes: no movement of charts or nested controls. */
+.route-view{min-width:0;animation:motion-reveal var(--motion-enter) var(--motion-ease);}
+.motion-panel{animation:motion-reveal var(--motion-normal) var(--motion-ease);}
+.stat,.contracts-panel,.right-column{animation:none;}
+.success,.error,.account-error,.insight-error,.form-error,.payment-warning{animation:motion-reveal var(--motion-normal) ease;}
+.account-landing .account-empty{animation:motion-rise var(--motion-enter) var(--motion-ease);}
+
+/* All dialogs share the same entrance, including create/edit and login. */
+dialog[open],dialog[open]:has(.account-form){animation:motion-dialog var(--motion-normal) var(--motion-ease);}
+dialog[open]::backdrop,dialog[open]:has(.account-form)::backdrop{animation:motion-reveal var(--motion-normal) ease;}
+.account-menu{transition:opacity var(--motion-normal) ease,transform var(--motion-normal) var(--motion-ease),visibility var(--motion-normal);}
+.account-chevron{transition:transform var(--motion-normal) var(--motion-ease);}
+
+.nav-item{position:relative;}
+.app-navigation .nav-item.selected{border-bottom-color:transparent;}
+.app-navigation .nav-item::after{content:"";position:absolute;left:0;right:0;bottom:-3px;height:3px;border-radius:3px;background:#bda0ef;transition:opacity var(--motion-normal) ease,transform var(--motion-normal) var(--motion-ease);transform-origin:center;}
+.app-navigation .nav-item:not(.selected)::after{opacity:0;transform:scaleX(.6);}
+.app-navigation .nav-item.selected::after{opacity:1;transform:scaleX(1);}
+.forecast-tabs button,.calendar-day{transition:background-color var(--motion-normal) ease,border-color var(--motion-normal) ease,color var(--motion-fast) ease,box-shadow var(--motion-fast) ease,scale var(--motion-fast) var(--motion-ease);}
+tbody tr,.summary-list li,.payment-agenda-list article{transition:background-color var(--motion-fast) ease;}
+.dashboard-panel,.archive-card{transition:border-color var(--motion-normal) ease,box-shadow var(--motion-normal) ease;}
+summary{cursor:pointer;}
+details[open]::details-content{animation:motion-reveal var(--motion-normal) ease;}
+
+@media(hover:hover) and (pointer:fine){
+ button:not(:disabled):not([aria-disabled=true]):hover{translate:0 -1px;}
+ .contract-title:hover,.calendar-day:hover,.account-logout:hover{translate:none;}
+ .primary:not(:disabled):hover{box-shadow:0 5px 20px #bca0ee22;}
+ a:hover{color:#d7c5ff;}
+ tbody tr:hover,.summary-list li:hover,.payment-agenda-list article:hover{background-color:#bca0ee06;}
+}
+@keyframes motion-reveal{from{opacity:0;}to{opacity:1;}}
+@keyframes motion-rise{from{opacity:0;transform:translateY(8px);}to{opacity:1;transform:none;}}
+@keyframes motion-dialog{from{opacity:0;transform:translateY(10px) scale(.98);}to{opacity:1;transform:none;}}
+
+@media(prefers-reduced-motion:reduce){
+ *,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important;}
+ button:hover,button:active{translate:none!important;scale:1!important;}
+}
