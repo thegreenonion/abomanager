@@ -2,7 +2,7 @@
 
 Mit dieser lokalen Webapp verwaltest du Abonnements und andere laufende Verträge. Du siehst, wie viel du monatlich und jährlich ausgibst, welche Zahlungen als Nächstes anstehen und bis wann du kündigen kannst.
 
-Du trägst deine Verträge selbst ein. Die App berechnet daraus die Zahlungstermine und erfasst fällige Beträge automatisch. Sie hat keinen Zugriff auf dein Bankkonto und führt weder Zahlungen noch Kündigungen aus.
+Du trägst deine Verträge selbst ein. Die App berechnet daraus die Zahlungstermine und erfasst fällige Beträge automatisch.
 
 ## Lokale Installation
 
